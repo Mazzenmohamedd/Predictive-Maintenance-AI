@@ -27,7 +27,7 @@ from windows import get_dataloaders
 train_loader, val_loader, test_loader = get_dataloaders("FD002")
 ```
 
-Every dataset gives `X = (n_windows, 30, 14)` and `y = (n_windows,)`.
+Every dataset gives `X = (n_windows, 50, 14)` and `y = (n_windows,)`.
 
 
 ## XGBoost Baseline
@@ -38,14 +38,54 @@ Every dataset gives `X = (n_windows, 30, 14)` and `y = (n_windows,)`.
 - RUL is capped at 125 for train, validation **and test**, so every model is scored the same way.
 - Early stopping on the validation set (lr 0.05, max_depth 4, up to 4000 trees).
 
-Test results (also saved to `evaluation/xgboost_results/xgb_test_metrics.csv`):
+Test results (val and test are saved to `evaluation/xgboost_results/xgb_metrics.csv`):
 
 | Dataset | MAE | RMSE | NASA Score |
 |---|---|---|---|
-| FD001 | 9.13 | 12.06 | 217.49 |
-| FD002 | 10.02 | 13.58 | 772.84 |
-| FD004 | 11.35 | 16.15 | 1393.76 |
+| FD001 | 9.49 | 12.86 | 263.10 |
+| FD002 | 9.93 | 13.89 | 807.57 |
+| FD004 | 10.55 | 14.99 | 1119.27 |
 
 XGBoost does best on FD001 (one operating condition) and is weaker on FD002 and FD004 (six operating conditions), where sequence models are expected to do better.
 
 Run the notebook top to bottom. Models are saved to `artifacts/xgboost/` (not committed).
+
+## Evaluation
+
+All models are scored with the same function, `evaluation/evaluate.py`:
+
+```python
+from evaluate import evaluate
+table = evaluate(val_pred, test_pred, "FD001")   # predictions for the val and test windows
+```
+
+It loads the true RUL of the dataset's validation and test windows (in the order `windows.py` builds them) and returns a table with one row per split: `Dataset, Split, MAE, RMSE, NASA Score`. The metrics themselves are in `evaluation/metrics.py`. The validation NASA score is a sum over thousands of windows, so it is much larger than the test score (one window per engine) and should only be compared between models, not with the test score.
+
+Tests: `pytest tests/test_evaluate.py`.
+
+## LSTM
+
+`models.py` has the LSTM (2 layers, hidden size 64, dropout 0.2). `train.py` trains any model with early stopping (patience 10), keeps the best epoch and draws the loss curve. It uses the GPU when there is one.
+
+```bash
+python train.py            # FD001, FD002 and FD004
+python train.py FD001      # one dataset
+```
+
+Tests: `pytest tests/test_lstm.py`. Val and test metrics come from `evaluate.py`. The report section is in `reports/lstm_section.md`.
+
+Models are saved to `models/lstm_FD00X.pt` (with their settings), results and loss plots to `evaluation/lstm_results/`. To load a model on a machine without a GPU use `torch.load(path, map_location="cpu")`.
+
+Test results:
+
+| Dataset | MAE | RMSE | NASA Score |
+|---|---|---|---|
+| FD001 | 9.36 | 13.82 | 401.30 |
+| FD002 | 9.27 | 12.63 | 716.28 |
+| FD004 | 10.01 | 14.21 | 983.70 |
+
+The LSTM beats XGBoost on FD002 and FD004 (six operating conditions) and is worse on FD001 (one condition), where the XGBoost summary features are already enough.
+
+## Window size
+
+We tried windows of 30, 40 and 50 cycles (LSTM with 3 seeds each, and XGBoost). To compare them fairly, every window size was scored on the same validation windows (windows ending at cycle 50 or later). Window 50 was best for both models on all three datasets, so `config.WINDOW_SIZE = 50`. With 50, test engines shorter than 50 cycles are padded (7 in FD001, 24 in FD002, 20 in FD004).

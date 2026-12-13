@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+import matplotlib
+matplotlib.use("Agg")   # only save images, never open a window
 import matplotlib.pyplot as plt
 
 import config

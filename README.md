@@ -131,6 +131,28 @@ Before adding the ensemble we compared, for both models, one run (seed 42), the 
 - The ensemble improved validation RMSE in all 6 cases and test RMSE in 5 of 6, so it was kept.
 - The scheduler did not help on validation (better in 2 cases, worse in 3, equal in 1), probably because early stopping already keeps the best epoch, so it was left out.
 
+## Model comparison
+
+`compare.py` loads the saved XGBoost, LSTM and GRU models, scores them all with `evaluate.py` and draws the actual vs predicted plots:
+
+```bash
+python compare.py
+```
+
+It needs `models/lstm_*.pt`, `models/gru_*.pt` and `artifacts/xgboost/xgb_*.json` (run the XGBoost notebook first; `artifacts/` is not committed).
+
+- `results/comparison.csv`: one row per dataset, model and split (`Dataset, Model, Split, MAE, RMSE, NASA Score`).
+- `results/plots/FD00X_test_actual_vs_predicted.png`: predicted vs actual RUL of every test engine, one panel per model. Points above the grey line are late predictions, which are the risky ones.
+- `results/plots/FD00X_engines_actual_vs_predicted.png`: predicted RUL along the whole life of 4 validation engines (short to long life) against the true RUL.
+
+What the plots show:
+
+- All three models follow the true RUL closely in the last ~50 cycles before failure, which is where it matters most.
+- Errors are largest early in the life, while the true RUL is still flat at the 125 cap and the sensors barely change. Test engines whose true RUL is at the cap are often predicted too low (down to about 70-80), which is the safe direction.
+- XGBoost's curve is more jagged; the LSTM and GRU ensembles are smoother.
+
+Tests: `pytest tests/test_compare.py`.
+
 ## Window size
 
 We tried windows of 30, 40 and 50 cycles (LSTM with 3 seeds each, and XGBoost). To compare them fairly, every window size was scored on the same validation windows (windows ending at cycle 50 or later). Window 50 was best for both models on all three datasets, so `config.WINDOW_SIZE = 50`. With 50, test engines shorter than 50 cycles are padded (7 in FD001, 24 in FD002, 20 in FD004).

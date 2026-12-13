@@ -10,6 +10,8 @@ models/lstm_*.pt and models/gru_*.pt (train.py) and artifacts/xgboost/xgb_*.json
 import sys
 import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")   # only save images, never open a window
 import matplotlib.pyplot as plt
 import xgboost as xgb
 from torch.utils.data import DataLoader

@@ -178,7 +178,16 @@ Interactive docs (try every endpoint in the browser): http://127.0.0.1:8000/docs
 | `GET /predictions?dataset=&engine=` | latest saved predictions |
 | `GET /alerts?dataset=&engine=&status=` | latest alerts |
 
-**Health status** (our own project rules, not an official standard, set in `config.py`): RUL <= 30 is `Critical`, RUL <= 70 is `Warning`, otherwise `Healthy`.
+**Health status** (set in `config.py`): RUL > 70 is `Healthy`, 30 < RUL <= 70 is `Warning`, RUL <= 30 is `Critical`. They are a project choice, not an official standard. We started from the C-MAPSS health states of Dong et al., *A Multi-Class Predictive Maintenance Framework for Jet Engines Using the C-MAPSS Dataset*, Machines 2026, 14(6), 695 (30 / 80), then compared several thresholds on our GRU's predictions:
+
+| Thresholds (Critical / Warning) | Status accuracy, test | Status accuracy, val | Critical engines caught (test) | Predicted healthier than reality (test) |
+|---|---|---|---|---|
+| **30 / 70 (chosen)** | **91.5%** | 90.5% | 94.4% | **4.5%** |
+| 30 / 80 (Dong et al.) | 88.6% | 89.2% | 94.4% | 6.1% |
+| 40 / 90 | 86.1% | 85.7% | **95.8%** | 8.0% |
+| 20 / 70 | 91.1% | **91.3%** | 85.4% | 5.6% |
+
+30 / 70 catches Critical engines exactly as well as 30 / 80 but makes fewer mistakes overall and fewer dangerous ones, because our models are most accurate at low RUL. Details in `reports/backend_section.md`.
 
 **Alerts:** a prediction creates an alert only when the engine enters `Warning` or `Critical` (its status differs from its last alert), so a simulation that predicts every cycle does not create an alert per cycle.
 

@@ -1,0 +1,85 @@
+"""Prediction for the backend: load a saved model and turn a window of sensor readings into a RUL.
+
+    from predict import predict_rul, health_status, predict_engine
+    rul = predict_rul(window, "FD001")        # window: (WINDOW_SIZE, n_sensors), scaled like windows.py
+    health_status(rul)                        # "Healthy" / "Warning" / "Critical"
+    predict_engine("FD001", engine=3, cycle=120)
+"""
+from functools import lru_cache
+
+import numpy as np
+import torch
+
+import config
+import train
+from data_loading import load_and_clean, split_and_scale
+
+MODEL_NAMES = list(train.MODELS)   # ["lstm", "gru"]
+
+
+@lru_cache(maxsize=None)   # load every model only once
+def load_models(dataset, model_name=config.API_MODEL):
+    models = train.load_ensemble(train.MODELS_DIR / f"{model_name}_{dataset}.pt")
+    for model in models:
+        model.eval()
+    return models
+
+
+def predict_rul(window, dataset, model_name=config.API_MODEL):
+    """window: (WINDOW_SIZE, n_sensors) of scaled readings -> predicted RUL (average of the ensemble)."""
+    X = torch.tensor(np.asarray(window, dtype=np.float32)[None]).to(train.DEVICE)   # add the batch axis
+    with torch.no_grad():
+        rul = np.mean([model(X).item() for model in load_models(dataset, model_name)])
+    return float(max(rul, 0.0))
+
+
+def health_status(rul):
+    if rul <= config.CRITICAL_RUL:
+        return "Critical"
+    if rul <= config.WARNING_RUL:
+        return "Warning"
+    return "Healthy"
+
+
+@lru_cache(maxsize=None)   # prepare each dataset only once
+def load_test_data(dataset):
+    """Test engines of a dataset: the raw readings (for charts) and the scaled ones (for the model),
+    prepared exactly like in training."""
+    train_df, test_df, sensor_cols = load_and_clean(dataset)
+    _, _, scaled_df = split_and_scale(train_df, test_df, sensor_cols, dataset)
+    return test_df, scaled_df, sensor_cols
+
+
+def engine_ids(dataset):
+    test_df, _, _ = load_test_data(dataset)
+    return sorted(int(e) for e in test_df["unit_id"].unique())
+
+
+def window_at(dataset, engine, cycle):
+    """The last WINDOW_SIZE cycles of an engine up to `cycle`. Engines that have run fewer cycles
+    are padded by repeating their first reading, like the test windows in windows.py."""
+    _, scaled_df, sensor_cols = load_test_data(dataset)
+    engine_df = scaled_df[scaled_df["unit_id"] == engine].sort_values("cycle")
+    readings = engine_df[engine_df["cycle"] <= cycle][sensor_cols].values[-config.WINDOW_SIZE:]
+    if len(readings) < config.WINDOW_SIZE:
+        pad = np.repeat(readings[:1], config.WINDOW_SIZE - len(readings), axis=0)
+        readings = np.vstack([pad, readings])
+    return readings
+
+
+def predict_engine(dataset, engine, cycle=None, model_name=config.API_MODEL):
+    """Predict an engine's RUL at a given cycle (default: its last cycle)."""
+    _, scaled_df, _ = load_test_data(dataset)
+    engine_df = scaled_df[scaled_df["unit_id"] == engine]
+    if engine_df.empty:
+        raise ValueError(f"engine {engine} not in {dataset}")
+    last_cycle = int(engine_df["cycle"].max())
+    cycle = last_cycle if cycle is None else cycle
+    if not 1 <= cycle <= last_cycle:
+        raise ValueError(f"cycle must be between 1 and {last_cycle}")
+
+    rul = predict_rul(window_at(dataset, engine, cycle), dataset, model_name)
+    true_rul = float(engine_df.loc[engine_df["cycle"] == cycle, "RUL"].iloc[0])   # capped at 125
+    return {"dataset": dataset, "engine": engine, "cycle": cycle, "last_cycle": last_cycle,
+            "model": model_name, "rul": round(rul, 2), "status": health_status(rul),
+            "true_rul": true_rul}

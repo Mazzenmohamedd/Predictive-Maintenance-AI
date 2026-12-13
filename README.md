@@ -153,6 +153,39 @@ What the plots show:
 
 Tests: `pytest tests/test_compare.py`.
 
+## Backend (FastAPI + SQLite)
+
+```bash
+pip install fastapi uvicorn httpx
+uvicorn api.main:app --reload        # from the project folder
+```
+
+Interactive docs (try every endpoint in the browser): http://127.0.0.1:8000/docs
+
+- `predict.py`: `predict_rul(window, dataset)` loads the saved ensemble of that dataset and returns the RUL; `health_status(rul)` turns it into `Healthy` / `Warning` / `Critical`; `predict_engine(dataset, engine, cycle)` cuts the window of a test engine at any cycle and predicts it. Test engines are prepared exactly like in training (same conditions, scalers and padding), so the API gives the same numbers as `comparison.csv`.
+- `api/database.py`: SQLite file `maintai.db` (not committed) with two tables, `predictions` (every prediction) and `alerts`.
+- `api/main.py`: the endpoints below. Every endpoint takes the dataset name; the model is `gru` by default (`config.API_MODEL`) and `?model=lstm` switches it.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /datasets` | `["FD001", "FD002", "FD004"]` |
+| `GET /settings` | window size, RUL cap, health thresholds, default model |
+| `GET /datasets/{dataset}/engines` | test engines and how many cycles each has |
+| `GET /datasets/{dataset}/engines/{engine}/sensors` | raw sensor readings per cycle (for charts) |
+| `GET /datasets/{dataset}/engines/{engine}/predict?cycle=120` | `rul`, `status`, `true_rul`, `new_alert` at that cycle (default: last cycle); saved in the database |
+| `POST /datasets/{dataset}/predict` | prediction from a window you send (`{"window": [[...], ...]}`, 50 x n_sensors, scaled) |
+| `GET /comparison?dataset=FD001` | rows of `results/comparison.csv` |
+| `GET /predictions?dataset=&engine=` | latest saved predictions |
+| `GET /alerts?dataset=&engine=&status=` | latest alerts |
+
+**Health status** (our own project rules, not an official standard, set in `config.py`): RUL <= 30 is `Critical`, RUL <= 70 is `Warning`, otherwise `Healthy`.
+
+**Alerts:** a prediction creates an alert only when the engine enters `Warning` or `Critical` (its status differs from its last alert), so a simulation that predicts every cycle does not create an alert per cycle.
+
+**For the simulation page:** call `/predict?cycle=c` for c = 1, 2, 3 ... The backend cuts the window and pads the first 49 cycles, so the dashboard never needs to know the window size or the scaling. One prediction takes about 25 ms.
+
+Tests: `pytest tests/test_backend.py` (one of them checks that the API reproduces the FD001 test RMSE from `comparison.csv`). The report section is in `reports/backend_section.md`.
+
 ## Window size
 
 We tried windows of 30, 40 and 50 cycles (LSTM with 3 seeds each, and XGBoost). To compare them fairly, every window size was scored on the same validation windows (windows ending at cycle 50 or later). Window 50 was best for both models on all three datasets, so `config.WINDOW_SIZE = 50`. With 50, test engines shorter than 50 cycles are padded (7 in FD001, 24 in FD002, 20 in FD004).

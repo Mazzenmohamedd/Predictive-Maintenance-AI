@@ -76,6 +76,7 @@ def split_and_scale(train_df, test_df, sensor_cols, dataset_name):
     te_df = test_df.copy()
     tr_df["RUL"] = tr_df["RUL"].clip(upper=config.RUL_CAP)
     val_df["RUL"] = val_df["RUL"].clip(upper=config.RUL_CAP)
+    te_df["RUL"] = te_df["RUL"].clip(upper=config.RUL_CAP)
 
     # one scaler per condition, fitted on train engines only
     scalers = fit_condition_scalers(tr_df, sensor_cols)

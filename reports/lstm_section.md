@@ -25,7 +25,7 @@ The last layer predicts RUL / 125 and the result is multiplied by 125. Without t
 - Loss: MSE. Optimizer: Adam, learning rate 0.001, batch size 64.
 - Early stopping on validation RMSE with patience 10; the weights from the best epoch are kept.
 - Train / validation split is by engine (80 / 20), so windows of the same engine never appear in both.
-- One model per dataset, saved to `models/lstm_FD00X.pt` together with its settings. Loss curves are in `evaluation/lstm_results/`.
+- Ensemble: for each dataset the LSTM is trained 5 times (seeds 42-46) and the final prediction is the average of the 5 models. All 5 are saved in `models/lstm_FD00X.pt` together with their settings. Loss curves (one per seed) are in `evaluation/lstm_results/`.
 - Trained on an NVIDIA RTX 4060 GPU (the code also runs on CPU or Colab).
 
 ## Experiments
@@ -63,34 +63,36 @@ Test set, window 50 for both models, both scored with `evaluation/evaluate.py`:
 
 | Dataset | XGBoost RMSE | LSTM RMSE | XGBoost NASA | LSTM NASA |
 |---|---|---|---|---|
-| FD001 | **12.86** | 13.82 | **263** | 401 |
-| FD002 | 13.89 | **12.63** | 808 | **716** |
-| FD004 | 14.99 | **14.21** | 1119 | **984** |
+| FD001 | **12.86** | 13.09 | **263** | 304 |
+| FD002 | 13.89 | **12.71** | 808 | **674** |
+| FD004 | 14.99 | **13.57** | 1119 | **829** |
 
 | Dataset | LSTM MAE |
 |---|---|
-| FD001 | 9.36 |
-| FD002 | 9.27 |
-| FD004 | 10.01 |
+| FD001 | 9.22 |
+| FD002 | 9.30 |
+| FD004 | 9.72 |
 
 ## Discussion
 
 - The LSTM is better than XGBoost on **FD002 and FD004**, the datasets with six operating conditions (and two fault modes in FD004), where the order of the readings matters more.
-- On **FD001** (one operating condition) the LSTM is **worse** than XGBoost. The XGBoost summary features (last value, mean and slope of each sensor) already capture what is needed there.
+- On **FD001** (one operating condition) the LSTM is still **worse** than XGBoost, although the ensemble reduced the gap from 0.96 to 0.23 RMSE. The XGBoost summary features (last value, mean and slope of each sensor) already capture what is needed there.
 - A longer window helped more than any other change we tried.
-- The final numbers come from one training run (seed 42). Repeating training with other seeds changes the test RMSE by up to about 0.6, so differences smaller than that should not be read as one model being better.
+- One training run changes the test RMSE by up to about 0.6 depending on the seed. Averaging 5 seeds (the ensemble) improved validation RMSE on all three datasets and test RMSE on FD001 (13.82 → 13.09) and FD004 (14.21 → 13.57); on FD002 test RMSE stayed about the same (12.63 → 12.71) while the NASA score improved (716 → 674).
 
 ## Limitations and next steps
 
-- Results from a single seed; averaging several seeds (an ensemble) should make them more stable.
-- A learning-rate scheduler may calm the noisy validation curve.
+- A learning-rate scheduler (ReduceLROnPlateau) was tried together with the ensemble and did not help on validation, so it was left out.
+- The ensemble makes training and prediction 5 times slower (still under a minute per dataset to predict, about 20 minutes to train on the GPU).
+- The test sets are small (100 to 259 engines), so differences of a few tenths of RMSE between models are not reliable.
 
 ## Tests
 
-`tests/test_lstm.py` checks that:
+`tests/test_models.py` checks that:
 
 - The model returns one value per window.
 - Predictions are never negative.
 - Training lowers the loss.
 - Early stopping restores the best epoch.
-- A saved model loads back and gives the same predictions.
+- A saved ensemble loads back and gives the same predictions.
+- The ensemble prediction is the average of its models.

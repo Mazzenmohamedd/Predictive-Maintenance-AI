@@ -2,13 +2,14 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config
 import train
-from models import LSTMModel
+from models import LSTMModel, GRUModel
 from windows import EngineDataset
 
 
@@ -18,8 +19,9 @@ def make_loader(n=64, window=config.WINDOW_SIZE, n_features=14):
     return DataLoader(EngineDataset(X, y), batch_size=16, shuffle=False)
 
 
-def test_lstm_output_shape():
-    model = LSTMModel(n_features=14)
+@pytest.mark.parametrize("Model", [LSTMModel, GRUModel])
+def test_output_shape(Model):
+    model = Model(n_features=14)
     X = torch.rand(8, config.WINDOW_SIZE, 14)
     assert model(X).shape == (8,)          # one RUL value per window
 
@@ -31,10 +33,11 @@ def test_predict_is_never_negative():
     assert (preds >= 0).all()
 
 
-def test_training_lowers_the_loss():
+@pytest.mark.parametrize("Model", [LSTMModel, GRUModel])
+def test_training_lowers_the_loss(Model):
     torch.manual_seed(0)
     loader = make_loader()
-    model = LSTMModel(n_features=14).to(train.DEVICE)
+    model = Model(n_features=14).to(train.DEVICE)
     history = train.train_model(model, loader, loader, lr=1e-2, max_epochs=20, patience=20)
     assert history["val_rmse"][-1] < history["val_rmse"][0]
 
@@ -50,16 +53,21 @@ def test_early_stopping_keeps_the_best_epoch():
     assert np.isclose(rmse_after, min(history["val_rmse"]), atol=1e-3)
 
 
-def test_saved_model_loads_and_predicts_the_same(tmp_path):
-    model = LSTMModel(n_features=14, hidden_size=16, num_layers=1, dropout=0.0)
-    path = tmp_path / "lstm_test.pt"
-    torch.save({"state_dict": model.state_dict(), "n_features": 14,
-                "lstm_settings": {"hidden_size": 16, "num_layers": 1, "dropout": 0.0}}, path)
+def test_saved_ensemble_loads_and_predicts_the_same(tmp_path):
+    settings = {"hidden_size": 16, "num_layers": 1, "dropout": 0.0}
+    models = [GRUModel(14, **settings).to(train.DEVICE) for _ in range(3)]
+    path = tmp_path / "gru_test.pt"
+    torch.save({"model": "gru", "state_dicts": [m.state_dict() for m in models],
+                "n_features": 14, "model_settings": settings}, path)
 
-    ckpt = torch.load(path, map_location="cpu")
-    loaded = LSTMModel(ckpt["n_features"], **ckpt["lstm_settings"])
-    loaded.load_state_dict(ckpt["state_dict"])
+    loaded = train.load_ensemble(path)
+    loader = make_loader()
+    assert len(loaded) == 3
+    assert np.allclose(train.predict_ensemble(models, loader), train.predict_ensemble(loaded, loader))
 
-    X = torch.rand(4, config.WINDOW_SIZE, 14)
-    model.eval(); loaded.eval()
-    assert torch.allclose(model(X), loaded(X))
+
+def test_ensemble_is_the_average_of_the_models():
+    models = [LSTMModel(14).to(train.DEVICE) for _ in range(3)]
+    loader = make_loader()
+    each = [train.predict(m, loader) for m in models]
+    assert np.allclose(train.predict_ensemble(models, loader), np.mean(each, axis=0))

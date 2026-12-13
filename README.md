@@ -65,26 +65,71 @@ Tests: `pytest tests/test_evaluate.py`.
 
 ## LSTM
 
-`models.py` has the LSTM (2 layers, hidden size 64, dropout 0.2). `train.py` trains any model with early stopping (patience 10), keeps the best epoch and draws the loss curve. It uses the GPU when there is one.
+`models.py` has the LSTM (2 layers, hidden size 64, dropout 0.2). `train.py` trains any model with early stopping (patience 10), keeps the best epoch and draws the loss curves. It uses the GPU when there is one.
+
+**Ensemble:** every model is trained 5 times with seeds 42-46 and the final prediction is the average of the 5. One training run moves the test RMSE by up to about 0.6, and averaging cancels much of that noise.
 
 ```bash
-python train.py            # FD001, FD002 and FD004
-python train.py FD001      # one dataset
+python train.py lstm       # LSTM on FD001, FD002 and FD004
+python train.py lstm FD001 # one dataset
 ```
 
-Tests: `pytest tests/test_lstm.py`. Val and test metrics come from `evaluate.py`. The report section is in `reports/lstm_section.md`.
+Tests: `pytest tests/test_models.py`. Val and test metrics come from `evaluate.py`. The report section is in `reports/lstm_section.md`.
 
-Models are saved to `models/lstm_FD00X.pt` (with their settings), results and loss plots to `evaluation/lstm_results/`. To load a model on a machine without a GPU use `torch.load(path, map_location="cpu")`.
+Each `models/lstm_FD00X.pt` holds the 5 models of the ensemble with their settings; results and loss plots go to `evaluation/lstm_results/`. To use a saved ensemble:
+
+```python
+import train
+models = train.load_ensemble("models/lstm_FD001.pt")   # works on CPU and GPU
+rul = train.predict_ensemble(models, loader)
+```
 
 Test results:
 
 | Dataset | MAE | RMSE | NASA Score |
 |---|---|---|---|
-| FD001 | 9.36 | 13.82 | 401.30 |
-| FD002 | 9.27 | 12.63 | 716.28 |
-| FD004 | 10.01 | 14.21 | 983.70 |
+| FD001 | 9.22 | 13.09 | 304.39 |
+| FD002 | 9.30 | 12.71 | 674.07 |
+| FD004 | 9.72 | 13.57 | 828.66 |
 
 The LSTM beats XGBoost on FD002 and FD004 (six operating conditions) and is worse on FD001 (one condition), where the XGBoost summary features are already enough.
+
+## GRU
+
+`models.py` also has a GRU with the same interface and the same settings as the LSTM (2 layers, hidden size 64, dropout 0.2), trained by the same `train.py`:
+
+```bash
+python train.py gru        # GRU on FD001, FD002 and FD004
+python train.py gru FD004  # one dataset
+```
+
+It is also a 5-seed ensemble. Models are saved to `models/gru_FD00X.pt`, results and loss plots to `evaluation/gru_results/`.
+
+Test results (RMSE / NASA score) for all three models:
+
+| Dataset | XGBoost | LSTM | GRU |
+|---|---|---|---|
+| FD001 | **12.86** / **263.10** | 13.09 / 304.39 | 13.16 / 311.07 |
+| FD002 | 13.89 / 807.57 | 12.71 / 674.07 | **12.45** / **662.73** |
+| FD004 | 14.99 / 1119.27 | 13.57 / **828.66** | **13.56** / 865.60 |
+
+The LSTM and the GRU are about equal: the gaps between them (0.01 to 0.26 RMSE) are small. Both beat XGBoost on FD002 and FD004 (six operating conditions); XGBoost is still best on FD001 (one condition), where its summary features are already enough, although the ensemble closed most of the gap (from 0.96 to 0.23 RMSE for the LSTM).
+
+### Ensemble and scheduler experiment
+
+Before adding the ensemble we compared, for both models, one run (seed 42), the average of 5 seeds, and the same with a learning-rate scheduler (ReduceLROnPlateau, factor 0.5, patience 3). Decisions were made on validation RMSE.
+
+| Model | Dataset | Val RMSE one run | Val RMSE ensemble | Val RMSE ensemble + scheduler | Test RMSE one run | Test RMSE ensemble |
+|---|---|---|---|---|---|---|
+| LSTM | FD001 | 12.01 | 11.82 | 11.67 | 13.82 | 13.09 |
+| LSTM | FD002 | 14.26 | 13.67 | 13.76 | 12.63 | 12.71 |
+| LSTM | FD004 | 12.75 | 12.52 | 12.55 | 14.21 | 13.57 |
+| GRU | FD001 | 11.56 | 11.34 | 11.30 | 13.34 | 13.16 |
+| GRU | FD002 | 13.67 | 13.46 | 13.47 | 12.62 | 12.45 |
+| GRU | FD004 | 12.62 | 12.33 | 12.33 | 13.89 | 13.56 |
+
+- The ensemble improved validation RMSE in all 6 cases and test RMSE in 5 of 6, so it was kept.
+- The scheduler did not help on validation (better in 2 cases, worse in 3, equal in 1), probably because early stopping already keeps the best epoch, so it was left out.
 
 ## Window size
 

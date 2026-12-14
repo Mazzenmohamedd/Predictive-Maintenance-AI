@@ -25,12 +25,20 @@ def load_models(dataset, model_name=config.API_MODEL):
     return models
 
 
+def predict_windows(windows, dataset, model_name=config.API_MODEL, batch_size=512):
+    """Many windows at once: (n, WINDOW_SIZE, n_sensors) -> n predicted RULs (average of the ensemble)."""
+    windows = np.asarray(windows, dtype=np.float32)
+    preds = []
+    with torch.no_grad():
+        for start in range(0, len(windows), batch_size):
+            X = torch.tensor(windows[start:start + batch_size]).to(train.DEVICE)
+            preds.append(np.mean([model(X).cpu().numpy() for model in load_models(dataset, model_name)], axis=0))
+    return np.clip(np.concatenate(preds), 0, None)
+
+
 def predict_rul(window, dataset, model_name=config.API_MODEL):
     """window: (WINDOW_SIZE, n_sensors) of scaled readings -> predicted RUL (average of the ensemble)."""
-    X = torch.tensor(np.asarray(window, dtype=np.float32)[None]).to(train.DEVICE)   # add the batch axis
-    with torch.no_grad():
-        rul = np.mean([model(X).item() for model in load_models(dataset, model_name)])
-    return float(max(rul, 0.0))
+    return float(predict_windows(np.asarray(window)[None], dataset, model_name)[0])   # a batch of one
 
 
 def health_status(rul):
@@ -83,3 +91,24 @@ def predict_engine(dataset, engine, cycle=None, model_name=config.API_MODEL):
     return {"dataset": dataset, "engine": engine, "cycle": cycle, "last_cycle": last_cycle,
             "model": model_name, "rul": round(rul, 2), "status": health_status(rul),
             "true_rul": true_rul}
+
+
+def engine_windows(dataset, engine):
+    """The window at every cycle of an engine: (n_cycles, WINDOW_SIZE, n_sensors).
+    Same result as window_at() for each cycle, built in one go (cycles run 1, 2, 3, ...)."""
+    _, scaled_df, sensor_cols = load_test_data(dataset)
+    readings = scaled_df[scaled_df["unit_id"] == engine].sort_values("cycle")[sensor_cols].values
+    padded = np.vstack([np.repeat(readings[:1], config.WINDOW_SIZE - 1, axis=0), readings])
+    return np.stack([padded[i:i + config.WINDOW_SIZE] for i in range(len(readings))])
+
+
+@lru_cache(maxsize=None)
+def predict_fleet(dataset, model_name=config.API_MODEL):
+    """Every test engine of a dataset at its last cycle, predicted in one batch."""
+    ids = engine_ids(dataset)
+    windows = np.stack([window_at(dataset, e, 10**6) for e in ids])   # a cycle past the end = last cycle
+    ruls = predict_windows(windows, dataset, model_name)
+    _, scaled_df, _ = load_test_data(dataset)
+    last = scaled_df.sort_values("cycle").groupby("unit_id").last()
+    return [{"engine": e, "cycles": int(last.loc[e, "cycle"]), "rul": round(float(r), 2),
+             "status": health_status(r), "true_rul": float(last.loc[e, "RUL"])} for e, r in zip(ids, ruls)]

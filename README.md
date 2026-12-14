@@ -195,6 +195,42 @@ Interactive docs (try every endpoint in the browser): http://127.0.0.1:8000/docs
 
 Tests: `pytest tests/test_backend.py` (one of them checks that the API reproduces the FD001 test RMSE from `comparison.csv`). The report section is in `reports/backend_section.md`.
 
+## Dashboard (Streamlit)
+
+```bash
+pip install streamlit plotly
+uvicorn api.main:app                 # terminal 1: the API
+streamlit run app/main.py            # terminal 2: the dashboard, http://localhost:8501
+```
+
+A dark, interactive dashboard on top of the API, with a top bar for the pages and one dataset and model choice that every page uses. Every number on it comes from the API.
+
+**01 · Overview.** It shows fleet health for the chosen dataset:
+- KPI cards: fleet health, total engines, the Healthy / Warning / Critical counts and the average predicted RUL.
+- The predicted RUL of every engine, coloured by status. Click a bar to open that engine in the simulator.
+- The engines that need attention, the recent alerts, and the models' test RMSE.
+
+**02 · 3D Engine Simulator.** This page is an interactive 3D turbofan built with three.js (fan, LPC, HPC, combustor, HPT, LPT):
+- Drag to rotate, scroll to zoom, and click a part to see its live sensor readings.
+- Play, pause and step through the engine's life cycle by cycle, at several speeds. The predicted RUL, status and RUL chart update as it plays, and an alert pops up when the status changes.
+- An exploded view slides the parts apart, and the part names can be shown or hidden.
+- The side panel keeps three things apart: (1) the **RUL prediction**, the only model output, which alone sets Healthy / Warning / Critical; (2) the **dataset fault context**, the fault modes the dataset simulates (HPC; HPC or fan in FD004), with no per-engine label; (3) **sensor degradation indicators**, how far each part's sensors have moved from the engine's first 30 cycles, compared with how far they move by failure on the training engines (`health.py`).
+- Parts are coloured on their own steel-to-violet scale, not the status colours, so a bright part is never read as a confirmed fault.
+
+**03 · Sensor Analytics.** It has four tabs:
+- **Sensor trends:** raw readings with a 10-cycle average, shaded where the status was Warning or Critical.
+- **Operating conditions:** raw vs normalised readings coloured by condition, which shows why FD002 and FD004 are scaled per condition.
+- **Degradation curves:** predicted vs true RUL, and the drift of each part over the engine's life.
+- **Sensor comparison:** one sensor across several engines, lined up at their latest reading.
+
+The API gained four things for the dashboard:
+- `GET /components`: the engine parts and their sensors.
+- `GET /datasets/{dataset}/fleet`: every engine at its last cycle, in one batch. The first call also logs these predictions and their alerts.
+- `GET /datasets/{dataset}/engines/{engine}/trajectory`: RUL, status and part drift at every cycle.
+- `?scaled=true` on `/sensors`.
+
+three.js r147 (MIT) is bundled in `app/static/three/`, so the 3D view works without internet. Tests: `pytest tests/test_dashboard.py`; they also run each page once. The report section is in `reports/dashboard_section.md`.
+
 ## Window size
 
 We tried windows of 30, 40 and 50 cycles (LSTM with 3 seeds each, and XGBoost). To compare them fairly, every window size was scored on the same validation windows (windows ending at cycle 50 or later). Window 50 was best for both models on all three datasets, so `config.WINDOW_SIZE = 50`. With 50, test engines shorter than 50 cycles are padded (7 in FD001, 24 in FD002, 20 in FD004).

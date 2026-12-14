@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 import config
+import health
 import predict
 from api import database
 
@@ -67,13 +68,48 @@ def list_engines(dataset: str):
 
 
 @app.get("/datasets/{dataset}/engines/{engine}/sensors")
-def engine_sensors(dataset: str, engine: int):
-    """Raw (unscaled) sensor readings of an engine, one row per cycle, for the charts."""
+def engine_sensors(dataset: str, engine: int, scaled: bool = False):
+    """Sensor readings of an engine, one row per cycle, with its operating condition.
+    Raw values by default (for charts); scaled=true gives the values the model sees."""
     check_engine(dataset, engine)
-    test_df, _, sensor_cols = predict.load_test_data(dataset)
-    rows = test_df[test_df["unit_id"] == engine].sort_values("cycle")
-    return {"dataset": dataset, "engine": engine, "sensors": sensor_cols,
-            "readings": rows[["cycle"] + sensor_cols].to_dict(orient="records")}
+    raw_df, scaled_df, sensor_cols = predict.load_test_data(dataset)
+    df = scaled_df if scaled else raw_df
+    rows = df[df["unit_id"] == engine].sort_values("cycle")
+    return {"dataset": dataset, "engine": engine, "sensors": sensor_cols, "scaled": scaled,
+            "readings": rows[["cycle", "condition"] + sensor_cols].to_dict(orient="records")}
+
+
+@app.get("/components")
+def components():
+    """Engine parts, the sensors that measure each one, and what every sensor is."""
+    return {"components": [{"id": c, "name": health.COMPONENT_NAMES[c], "sensors": s}
+                           for c, s in health.COMPONENTS.items()],
+            "sensors": {s: {"name": n, "unit": u} for s, (n, u) in health.SENSORS.items()},
+            "fault_modes": {d: health.FAULT_MODES[d] for d in config.DATASETS}}
+
+
+saved_fleets = set()   # (dataset, model) already written to the database since the server started
+
+
+@app.get("/datasets/{dataset}/fleet")
+def fleet(dataset: str, model: ModelName = config.API_MODEL, conn=Depends(get_db)):
+    """Every test engine at its last cycle: predicted RUL, status and true RUL.
+    The first call for a dataset and model also saves these predictions (and their alerts)."""
+    check_dataset(dataset)
+    engines = predict.predict_fleet(dataset, model)
+    if (dataset, model) not in saved_fleets:
+        for e in engines:
+            database.save_prediction(conn, {**e, "dataset": dataset, "model": model, "cycle": e["cycles"]})
+        saved_fleets.add((dataset, model))
+    return engines
+
+
+@app.get("/datasets/{dataset}/engines/{engine}/trajectory")
+def engine_trajectory(dataset: str, engine: int, model: ModelName = config.API_MODEL):
+    """Predicted RUL, status, true RUL and part drift at every cycle of an engine (for the simulator).
+    Not saved: it is a replay of the engine's whole life."""
+    check_engine(dataset, engine)
+    return health.trajectory(dataset, engine, model)
 
 
 @app.get("/datasets/{dataset}/engines/{engine}/predict")

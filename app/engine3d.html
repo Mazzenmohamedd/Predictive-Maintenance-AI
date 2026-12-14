@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg:#0b0d10; --panel:#14171c; --panel2:#1b1f26; --border:rgba(255,255,255,.08); --text:#e8eaed;
+          --muted:#9aa0a6; --accent:#4da3ff; --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font-family:"Source Sans Pro", "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  #app { display:flex; height:100%; gap:12px; }
+  #viewport { position:relative; flex:1; border:1px solid var(--border); border-radius:10px; overflow:hidden;
+              background: radial-gradient(ellipse at 50% 40%, #1a1f27 0%, #0b0d10 70%); }
+  #viewport canvas { display:block; }
+  #labels { position:absolute; inset:0; pointer-events:none; }
+  .label3d { position:absolute; transform:translate(-50%,-100%); font-size:11px; font-weight:600; letter-spacing:.06em;
+             padding:2px 7px; border-radius:4px; background:rgba(11,13,16,.75); border:1px solid var(--border);
+             white-space:nowrap; text-transform:uppercase; }
+  #title { position:absolute; top:12px; left:14px; font-size:12px; color:var(--muted); letter-spacing:.12em; text-transform:uppercase; }
+  #title b { color:var(--text); font-size:15px; letter-spacing:.04em; display:block; margin-top:2px; }
+  #legend { position:absolute; top:56px; left:14px; font-size:11px; color:var(--muted); line-height:1.7; }
+  .ramp { display:inline-block; width:110px; height:8px; border-radius:4px; vertical-align:0; margin:0 4px;
+          background:linear-gradient(90deg, #59616e, #8f6bd8, #d9a6ff); }
+  .chip { display:inline-block; font-size:10px; padding:0 6px; border-radius:999px; border:1px dashed var(--muted);
+          color:var(--muted); margin-left:4px; vertical-align:1px; }
+  .sep-line { border-top:1px solid var(--border); margin:8px 0; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 4px 0 10px; vertical-align:-1px; }
+  #tooltip { position:absolute; pointer-events:none; display:none; background:#1d2128; border:1px solid var(--border);
+             border-radius:6px; padding:6px 9px; font-size:12px; }
+  #toast { position:absolute; left:50%; top:64px; transform:translateX(-50%); padding:9px 16px; border-radius:8px;
+           font-weight:600; font-size:13px; display:none; box-shadow:0 6px 24px rgba(0,0,0,.5); }
+  #toolbar { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); display:flex; align-items:center; gap:8px;
+             background:rgba(20,23,28,.92); border:1px solid var(--border); border-radius:10px; padding:7px 10px; font-size:12px;
+             backdrop-filter: blur(6px); width:calc(100% - 24px); max-width:880px; }
+  #toolbar button { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px;
+                    padding:5px 9px; cursor:pointer; font-size:13px; min-width:32px; }
+  #toolbar button:hover { border-color:var(--accent); }
+  #toolbar button.on { background:var(--accent); color:#0b0d10; border-color:var(--accent); }
+  #toolbar select { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px; }
+  #toolbar input[type=range] { accent-color:var(--accent); }
+  #cycle { flex:1; min-width:120px; }
+  #cycleText { min-width:92px; text-align:center; color:var(--muted); }
+  .sep { width:1px; height:20px; background:var(--border); }
+  #side { width:350px; display:flex; flex-direction:column; gap:10px; overflow-y:auto; padding-right:2px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .card h4 { margin:0 0 8px 0; font-size:11px; color:var(--muted); letter-spacing:.12em; text-transform:uppercase; font-weight:600; }
+  #rulValue { font-size:44px; font-weight:700; line-height:1; }
+  #rulValue small { font-size:14px; color:var(--muted); font-weight:400; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; border:1px solid currentColor; }
+  .muted { color:var(--muted); font-size:12px; }
+  .part { display:grid; grid-template-columns: 1fr 110px 42px; align-items:center; gap:8px; padding:6px 6px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .part:hover { background:var(--panel2); }
+  .part.sel { background:var(--panel2); outline:1px solid var(--accent); }
+  .bar { height:7px; background:#262a31; border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; border-radius:4px; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td { padding:4px 2px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  td.v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  canvas.spark { width:70px; height:22px; display:block; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="viewport">
+    <div id="labels"></div>
+    <div id="title">3D engine simulator<b id="titleEngine"></b></div>
+    <div id="legend">Part colour = sensor drift indicator (not a diagnosis)<br>
+      0% <span class="ramp"></span> 100%<br>drag to rotate · scroll to zoom · click a part</div>
+    <div id="tooltip"></div>
+    <div id="toast"></div>
+    <div id="toolbar">
+      <button id="bStart" title="First cycle">⏮</button>
+      <button id="bPlay" title="Play / pause">▶</button>
+      <button id="bEnd" title="Last cycle">⏭</button>
+      <select id="speed" title="Cycles per second"><option value="4">1×</option><option value="10" selected>2.5×</option><option value="25">6×</option><option value="60">15×</option></select>
+      <input type="range" id="cycle" min="1" value="1">
+      <span id="cycleText"></span>
+      <div class="sep"></div>
+      <span class="muted">Exploded</span><input type="range" id="explode" min="0" max="100" value="0" style="width:90px">
+      <button id="bLabels" class="on" title="Show part names">Aa</button>
+      <button id="bRotate" title="Auto-rotate">⟳</button>
+      <button id="bReset" title="Reset view">⌂</button>
+    </div>
+  </div>
+  <div id="side">
+    <div class="card">
+      <h4>1 · RUL prediction · model output</h4>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end">
+        <div id="rulValue">–</div><div id="statusBadge"></div>
+      </div>
+      <div class="muted" style="margin-top:6px" id="rulSub"></div>
+      <canvas id="rulChart" style="width:100%;height:120px;margin-top:10px;display:block"></canvas>
+      <div class="muted" style="margin-top:4px"><span style="color:var(--accent)">━</span> predicted &nbsp; <span style="color:#9aa0a6">┅</span> true RUL &nbsp; <span style="color:#6b7280">│</span> now</div>
+    </div>
+    <div class="card">
+      <h4>2 · Dataset fault context</h4>
+      <div id="faultContext" style="font-size:13px;line-height:1.5"></div>
+    </div>
+    <div class="card">
+      <h4>3 · Sensor degradation indicators</h4>
+      <div class="muted" style="margin-bottom:6px">How far each part's sensors moved from this engine's first 30 cycles.
+        A heuristic, not the model's output and not a confirmed fault.</div>
+      <div id="parts"></div>
+    </div>
+    <div class="card" id="detailCard">
+      <h4 id="detailTitle">Part details</h4>
+      <div class="muted" id="detailSub" style="margin-bottom:6px"></div>
+      <table id="detailTable"></table>
+    </div>
+  </div>
+</div>
+
+<script>/*THREE_JS*/</script>
+<script>/*ORBIT_JS*/</script>
+<script>
+const DATA = /*DATA*/;
+const T = DATA.traj, N = T.cycles.length;
+const STATUS = { Healthy: "#0aac23", Warning: "#fbb315", Critical: "#dc3c3d" };
+const ICON = { Healthy: "●", Warning: "▲", Critical: "■" };
+const PARTS = DATA.meta.components;                    // [{id, name, sensors}]
+const SENSORS = DATA.meta.sensors;                      // {T30: {name, unit}}
+let cycleIdx = DATA.startIndex, playing = false, selected = DATA.startPart, explode = 0, showLabels = true;
+
+// sensor drift uses its own one-hue scale (steel -> violet), never the Healthy/Warning/Critical colours,
+// so a bright part is never read as the model's verdict
+const RAMP = [[0x59, 0x61, 0x6e], [0x8f, 0x6b, 0xd8], [0xd9, 0xa6, 0xff]];
+function driftColor(d) {
+  const t = Math.min(Math.max(d, 0), 100) / 50, i = Math.min(Math.floor(t), 1), f = t - i;
+  const c = RAMP[i].map((v, k) => Math.round(v + (RAMP[i + 1][k] - v) * f));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+const FAULT_MODES = (DATA.meta.fault_modes || {})[T.dataset] || [];
+
+// ---------------- scene ----------------
+const viewport = document.getElementById("viewport");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+viewport.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x0b0d10, 14, 30);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+const HOME = new THREE.Vector3(5.6, 2.9, 7.6), TARGET = new THREE.Vector3(-0.4, 0, 0);
+camera.position.copy(HOME);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.minDistance = 3; controls.maxDistance = 18; controls.autoRotateSpeed = 0.8;
+controls.target.copy(TARGET);
+
+scene.add(new THREE.HemisphereLight(0xc6d6ff, 0x12151a, 1.05));
+const key = new THREE.DirectionalLight(0xffffff, 1.7); key.position.set(5, 7, 5); scene.add(key);
+const rim = new THREE.DirectionalLight(0x7fb2ff, 0.7); rim.position.set(-6, 2, -5); scene.add(rim);
+const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(0, -4, 6); scene.add(fill);
+const grid = new THREE.GridHelper(24, 48, 0x3a404a, 0x22272e); grid.position.y = -1.75; scene.add(grid);
+
+const metal = (hex, opts = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: hex, metalness: 0.75, roughness: 0.32 }, opts));
+const alongX = g => { g.rotateZ(Math.PI / 2); return g; };   // three.js cylinders stand on Y; our engine axis is X
+
+const engine = new THREE.Group(); scene.add(engine);
+const parts = {};   // id -> {group, base, offset, mats, spin}
+
+function part(id, offset, spin) {
+  const group = new THREE.Group(); group.userData.part = id; engine.add(group);
+  const tint = metal(0xa8b0ba, { metalness: 0.55, roughness: 0.38 }), accent = metal(0x6f7782);
+  parts[id] = { group, offset, spin, mats: [tint, accent], base: 0 };
+  return parts[id];
+}
+function disc(p, x, r, t) {
+  const m = new THREE.Mesh(alongX(new THREE.CylinderGeometry(r, r, t, 40)), p.mats[1]); m.position.x = x; p.group.add(m);
+}
+function bladeRing(p, x, rIn, rOut, count, chord, twist) {
+  const len = rOut - rIn, geo = new THREE.BoxGeometry(0.035, len, chord);
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2, b = new THREE.Mesh(geo, p.mats[0]);
+    b.position.set(x, Math.cos(a) * (rIn + len / 2), Math.sin(a) * (rIn + len / 2));
+    b.rotation.x = a; b.rotateY(twist); p.group.add(b);
+  }
+}
+
+// Fan (front)
+const fan = part("Fan", -1.7, 1.0);
+bladeRing(fan, -2.95, 0.4, 1.33, 22, 0.32, 0.55);
+disc(fan, -2.95, 0.42, 0.36);
+const spinner = new THREE.Mesh(alongX(new THREE.ConeGeometry(0.42, 0.75, 40)), fan.mats[1]); spinner.position.x = -3.5; fan.group.add(spinner);
+// Low-pressure compressor
+const lpc = part("LPC", -1.05, 1.0);
+[-2.45, -2.27, -2.09].forEach((x, i) => { disc(lpc, x, 0.5, 0.06); bladeRing(lpc, x, 0.5, 0.84 - i * 0.03, 18, 0.12, 0.45); });
+// High-pressure compressor
+const hpc = part("HPC", -0.45, 2.2);
+for (let i = 0; i < 7; i++) { const x = -1.82 + i * 0.205; disc(hpc, x, 0.42, 0.05); bladeRing(hpc, x, 0.42, 0.68 - i * 0.025, 24, 0.1, 0.4); }
+// Combustor
+const comb = part("Combustor", 0.15, 0);
+const liner = new THREE.Mesh(alongX(new THREE.CylinderGeometry(0.62, 0.62, 0.62, 48, 1, true)), comb.mats[0]);
+liner.material.side = THREE.DoubleSide; liner.position.x = 0.02; comb.group.add(liner);
+const innerLiner = new THREE.Mesh(alongX(new THREE.CylinderGeometry(0.36, 0.36, 0.62, 40)), comb.mats[1]); innerLiner.position.x = 0.02; comb.group.add(innerLiner);
+for (let i = 0; i < 12; i++) {
+  const a = (i / 12) * Math.PI * 2, inj = new THREE.Mesh(alongX(new THREE.CylinderGeometry(0.04, 0.04, 0.3, 10)), comb.mats[1]);
+  inj.position.set(-0.32, Math.cos(a) * 0.5, Math.sin(a) * 0.5); comb.group.add(inj);
+}
+const flame = new THREE.PointLight(0xff7a2f, 0.0, 3); flame.position.x = 0.05; comb.group.add(flame);
+// High-pressure turbine
+const hpt = part("HPT", 0.7, -2.2);
+[0.5, 0.7].forEach(x => { disc(hpt, x, 0.4, 0.06); bladeRing(hpt, x, 0.4, 0.64, 26, 0.1, -0.45); });
+// Low-pressure turbine
+const lpt = part("LPT", 1.25, -1.0);
+for (let i = 0; i < 4; i++) { const x = 0.95 + i * 0.22; disc(lpt, x, 0.45, 0.06); bladeRing(lpt, x, 0.45, 0.72 + i * 0.045, 28, 0.12, -0.5); }
+
+// static shell: shaft, casings, nacelle and exhaust (not clickable)
+const shell = new THREE.Group(); engine.add(shell);
+const glass = (hex, op) => new THREE.MeshStandardMaterial({ color: hex, metalness: 0.4, roughness: 0.5, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false });
+const shaft = new THREE.Mesh(alongX(new THREE.CylinderGeometry(0.1, 0.1, 5.6, 16)), metal(0x555c66)); shaft.position.x = -0.6; shell.add(shaft);
+const nacelleMat = glass(0x8fa3b8, 0.16), coreMat = glass(0x8fa3b8, 0.1);
+const nacelle = new THREE.Mesh(alongX(new THREE.CylinderGeometry(1.46, 1.38, 3.3, 72, 1, true)), nacelleMat); nacelle.position.x = -1.7; shell.add(nacelle);
+const lip = new THREE.Mesh(new THREE.TorusGeometry(1.44, 0.06, 16, 72), metal(0x9aa4b0)); lip.rotation.y = Math.PI / 2; lip.position.x = -3.35; shell.add(lip);
+const core = new THREE.Mesh(alongX(new THREE.CylinderGeometry(0.98, 0.92, 4.4, 56, 1, true)), coreMat); core.position.x = -0.25; shell.add(core);
+const exhaust = new THREE.Group(); shell.add(exhaust);
+const nozzle = new THREE.Mesh(alongX(new THREE.CylinderGeometry(0.92, 0.66, 0.95, 56, 1, true)), glass(0x9aa4b0, 0.35)); nozzle.position.x = 2.4; exhaust.add(nozzle);
+const plug = new THREE.Mesh(alongX(new THREE.ConeGeometry(0.42, 1.0, 40)), metal(0x6f7782)); plug.rotation.z = -Math.PI / 2; plug.position.x = 2.55; exhaust.add(plug);
+
+// invisible hit zones: the blades are thin, so a click anywhere on a part's volume selects it
+const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+[["Fan", -2.95, 0.5, 1.35], ["LPC", -2.27, 0.5, 0.86], ["HPC", -1.18, 1.4, 0.7], ["Combustor", 0.02, 0.66, 0.64],
+ ["HPT", 0.6, 0.34, 0.66], ["LPT", 1.28, 0.86, 0.88]].forEach(([id, x, len, r]) => {
+  const zone = new THREE.Mesh(alongX(new THREE.CylinderGeometry(r, r, len, 24)), hitMat); zone.position.x = x; parts[id].group.add(zone);
+});
+
+// labels
+const labelLayer = document.getElementById("labels"), labelEls = {};
+PARTS.forEach(p => { const el = document.createElement("div"); el.className = "label3d"; el.textContent = p.id; labelLayer.appendChild(el); labelEls[p.id] = el; });
+const labelAnchor = { Fan: [-2.95, 1.55], LPC: [-2.27, 1.1], HPC: [-1.2, 0.95], Combustor: [0.02, 0.95], HPT: [0.6, 0.95], LPT: [1.28, 1.15] };
+
+// ---------------- interaction ----------------
+const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2(), tooltip = document.getElementById("tooltip");
+function partAt(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(mouse, camera);
+  const hit = raycaster.intersectObjects(Object.values(parts).map(p => p.group), true)[0];
+  let o = hit && hit.object; while (o && !o.userData.part) o = o.parent;
+  return o ? o.userData.part : null;
+}
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener("pointerup", e => {
+  if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 5) { const id = partAt(e); if (id) select(id); }
+});
+renderer.domElement.addEventListener("pointermove", e => {
+  const id = partAt(e); renderer.domElement.style.cursor = id ? "pointer" : "grab";
+  if (!id) { tooltip.style.display = "none"; return; }
+  const p = PARTS.find(q => q.id === id), d = T.components[id][cycleIdx], r = viewport.getBoundingClientRect();
+  tooltip.innerHTML = `<b>${p.name}</b><br>sensor drift indicator <b style="color:${driftColor(d)}">${d.toFixed(0)}%</b> · click for sensors`;
+  tooltip.style.left = (e.clientX - r.left + 14) + "px"; tooltip.style.top = (e.clientY - r.top + 10) + "px"; tooltip.style.display = "block";
+});
+renderer.domElement.addEventListener("pointerleave", () => tooltip.style.display = "none");
+
+// ---------------- side panel ----------------
+const partsEl = document.getElementById("parts");
+PARTS.forEach(p => {
+  const row = document.createElement("div"); row.className = "part"; row.id = "row-" + p.id;
+  row.innerHTML = `<div><b>${p.id}</b>${FAULT_MODES.includes(p.id) ? '<span class="chip" title="A fault mode simulated in this dataset">dataset fault mode</span>' : ""}</div><div class="bar"><div></div></div><div class="num"></div>`;
+  row.title = p.name; row.onclick = () => select(p.id); partsEl.appendChild(row);
+});
+
+function select(id) { selected = id; document.querySelectorAll(".part").forEach(r => r.classList.toggle("sel", r.id === "row-" + id)); renderDetail(); }
+
+function spark(canvas, values, color) {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr; const c = canvas.getContext("2d"); c.scale(dpr, dpr);
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  c.strokeStyle = color; c.lineWidth = 1.5; c.beginPath();
+  values.forEach((v, i) => { const x = (i / Math.max(values.length - 1, 1)) * w, y = h - 2 - ((v - lo) / span) * (h - 4); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+  c.stroke();
+}
+
+function renderDetail() {
+  const p = PARTS.find(q => q.id === selected), d = T.components[selected][cycleIdx];
+  document.getElementById("detailTitle").textContent = p.name + " · sensors";
+  document.getElementById("detailSub").innerHTML = `Sensor drift indicator at cycle ${T.cycles[cycleIdx]}: <b style="color:${driftColor(d)}">${d.toFixed(0)}%</b> · not a diagnosis`;
+  const rows = p.sensors.map(s => {
+    const vals = DATA.sensors[s], now = vals[cycleIdx], start = vals[0], meta = SENSORS[s];
+    const delta = now - start, sign = delta >= 0 ? "+" : "";
+    return `<tr><td><b>${s}</b><div class="muted">${meta.name}</div></td><td><canvas class="spark" data-s="${s}"></canvas></td>
+            <td class="v">${now.toFixed(2)} <span class="muted">${meta.unit}</span><div class="muted">${sign}${delta.toFixed(2)}</div></td></tr>`;
+  }).join("");
+  document.getElementById("detailTable").innerHTML = rows;
+  document.querySelectorAll("canvas.spark").forEach(cv => spark(cv, DATA.sensors[cv.dataset.s].slice(0, cycleIdx + 1), driftColor(d)));
+}
+
+function rulChart() {
+  const cv = document.getElementById("rulChart"), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr; const c = cv.getContext("2d"); c.scale(dpr, dpr);
+  const max = Math.max(130, ...T.rul, ...T.true_rul), X = i => (i / Math.max(N - 1, 1)) * (w - 4) + 2, Y = v => h - 4 - (v / max) * (h - 8);
+  [[DATA.thresholds.warning, STATUS.Warning], [DATA.thresholds.critical, STATUS.Critical]].forEach(([v, col]) => {
+    c.strokeStyle = col; c.globalAlpha = 0.45; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(0, Y(v)); c.lineTo(w, Y(v)); c.stroke(); });
+  c.globalAlpha = 1; c.setLineDash([4, 3]); c.strokeStyle = "#9aa0a6"; c.lineWidth = 1.2; c.beginPath();
+  T.true_rul.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.stroke();
+  c.setLineDash([]); c.lineWidth = 2;
+  c.strokeStyle = "rgba(77,163,255,.25)"; c.beginPath(); T.rul.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.stroke();
+  c.strokeStyle = "#4da3ff"; c.beginPath(); T.rul.slice(0, cycleIdx + 1).forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.stroke();
+  c.strokeStyle = "#6b7280"; c.lineWidth = 1; c.beginPath(); c.moveTo(X(cycleIdx), 0); c.lineTo(X(cycleIdx), h); c.stroke();
+  c.fillStyle = "#4da3ff"; c.beginPath(); c.arc(X(cycleIdx), Y(T.rul[cycleIdx]), 3.5, 0, 7); c.fill();
+}
+
+const toast = document.getElementById("toast"); let toastTimer = null;
+function showToast(text, color) {
+  toast.textContent = text; toast.style.background = color; toast.style.color = color === STATUS.Warning ? "#0b0d10" : "#fff";
+  toast.style.display = "block"; clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.style.display = "none", 3200);
+}
+
+function update() {
+  const st = T.status[cycleIdx], rul = T.rul[cycleIdx];
+  document.getElementById("rulValue").innerHTML = `${rul.toFixed(0)} <small>cycles</small>`;
+  document.getElementById("rulValue").style.color = STATUS[st];
+  document.getElementById("statusBadge").innerHTML = `<span class="badge" style="color:${STATUS[st]}">${ICON[st]} ${st}</span>`;
+  document.getElementById("rulSub").innerHTML = `Cycle <b>${T.cycles[cycleIdx]}</b> of ${N} · true RUL ${T.true_rul[cycleIdx].toFixed(0)} · error ${(rul - T.true_rul[cycleIdx] >= 0 ? "+" : "")}${(rul - T.true_rul[cycleIdx]).toFixed(1)}`;
+  document.getElementById("cycle").value = cycleIdx + 1;
+  document.getElementById("cycleText").textContent = `cycle ${T.cycles[cycleIdx]} / ${N}`;
+  PARTS.forEach(p => {
+    const d = T.components[p.id][cycleIdx], col = driftColor(d), row = document.getElementById("row-" + p.id);
+    row.querySelector(".bar > div").style.width = Math.max(d, 2) + "%"; row.querySelector(".bar > div").style.background = col;
+    row.querySelector(".num").textContent = d.toFixed(0) + "%";
+    parts[p.id].mats[0].color.set(col);
+    parts[p.id].mats[0].emissive.set(col); parts[p.id].mats[0].emissiveIntensity = 0.06 + 0.3 * (d / 100);
+    labelEls[p.id].style.color = col; labelEls[p.id].style.borderColor = col;
+  });
+  flame.intensity = 0.6 + 1.6 * (1 - Math.min(rul, 125) / 125);
+  rulChart(); renderDetail();
+}
+
+// ---------------- controls ----------------
+const $ = id => document.getElementById(id);
+$("cycle").max = N;
+$("cycle").oninput = e => { cycleIdx = +e.target.value - 1; update(); };
+$("bPlay").onclick = () => { if (!playing && cycleIdx >= N - 1) cycleIdx = 0; playing = !playing; $("bPlay").textContent = playing ? "⏸" : "▶"; $("bPlay").classList.toggle("on", playing); };
+$("bStart").onclick = () => { cycleIdx = 0; update(); };
+$("bEnd").onclick = () => { cycleIdx = N - 1; update(); };
+$("explode").oninput = e => explode = e.target.value / 100;
+$("bLabels").onclick = () => { showLabels = !showLabels; $("bLabels").classList.toggle("on", showLabels); labelLayer.style.display = showLabels ? "" : "none"; };
+$("bRotate").onclick = () => { controls.autoRotate = !controls.autoRotate; $("bRotate").classList.toggle("on", controls.autoRotate); };
+$("bReset").onclick = () => { camera.position.copy(HOME); controls.target.copy(TARGET); $("explode").value = 0; explode = 0; };
+
+function resize() {
+  const w = viewport.clientWidth, h = viewport.clientHeight; renderer.setSize(w, h); camera.aspect = w / h;
+  camera.fov = w / h < 1.4 ? 46 : 38;   // narrow views need a wider lens to fit the whole engine
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", () => { resize(); rulChart(); renderDetail(); });
+
+// ---------------- loop ----------------
+const clock = new THREE.Clock(); let acc = 0, shown = 0, v = new THREE.Vector3();
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+  if (playing) {
+    acc += dt * +$("speed").value;
+    while (acc >= 1 && cycleIdx < N - 1) {
+      acc -= 1; const before = T.status[cycleIdx]; cycleIdx++; const now = T.status[cycleIdx];
+      if (now !== before) showToast(`${ICON[now]} Predicted RUL: engine ${T.engine} entered ${now} at cycle ${T.cycles[cycleIdx]} (RUL ${T.rul[cycleIdx].toFixed(0)})`, STATUS[now]);
+      update();
+    }
+    if (cycleIdx >= N - 1) { playing = false; $("bPlay").textContent = "▶"; $("bPlay").classList.remove("on"); }
+  }
+  shown += (explode - shown) * Math.min(1, dt * 8);
+  for (const id in parts) {
+    const p = parts[id]; p.group.position.x = p.offset * shown * 1.15;
+    p.group.rotation.x += p.spin * dt * (playing ? 2.4 : 0.6);
+    const isSel = id === selected;
+    p.mats[1].emissive.set(isSel ? 0x4da3ff : 0x000000); p.mats[1].emissiveIntensity = isSel ? 0.35 + 0.25 * Math.sin(t * 4) : 0;
+  }
+  engine.position.x = 0.3 * shown;   // keep the exploded engine centred
+  exhaust.position.x = 2.0 * shown; nacelle.position.x = -1.7 - 1.6 * shown; lip.position.x = -3.35 - 1.6 * shown;
+  nacelleMat.opacity = 0.16 * (1 - shown * 0.8); coreMat.opacity = 0.1 * (1 - shown);
+  flame.intensity *= 0.98 + 0.04 * Math.random();
+  controls.update(); renderer.render(scene, camera);
+  if (showLabels) PARTS.forEach(p => {
+    const [ax, ay] = labelAnchor[p.id]; v.set(ax + parts[p.id].group.position.x, ay, 0).project(camera);
+    const el = labelEls[p.id]; el.style.left = ((v.x + 1) / 2 * viewport.clientWidth) + "px"; el.style.top = ((1 - v.y) / 2 * viewport.clientHeight) + "px";
+  });
+  requestAnimationFrame(loop);
+}
+
+const MODE_NAMES = { HPC: "high-pressure compressor (HPC) degradation", Fan: "fan degradation" };
+document.getElementById("faultContext").innerHTML =
+  `${T.dataset} simulates <b>${FAULT_MODES.length === 1 ? "one fault mode" : FAULT_MODES.length + " fault modes"}</b>: ` +
+  FAULT_MODES.map(m => MODE_NAMES[m] || m).join(" or ") + ".<div class='muted' style='margin-top:4px'>" +
+  (FAULT_MODES.length > 1 ? "The data does not label which one this engine has. " : "Every engine has this fault; the data gives no per-part labels. ") +
+  "This comes from the dataset, not from the model.</div>";
+document.getElementById("titleEngine").textContent = `Engine ${T.engine} · ${T.dataset} · ${T.model.toUpperCase()}`;
+resize(); select(selected); update(); loop();
+</script>
+</body>
+</html>

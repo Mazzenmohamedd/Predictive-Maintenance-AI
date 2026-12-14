@@ -1,0 +1,16 @@
+numpy
+pandas
+torch
+matplotlib
+scikit-learn
+fastapi
+uvicorn
+streamlit
+plotly
+pydantic
+httpx
+pytest
+joblib
+xgboost
+huggingface-hub
+python-multipart

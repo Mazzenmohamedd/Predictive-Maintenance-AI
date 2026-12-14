@@ -234,3 +234,119 @@ three.js r147 (MIT) is bundled in `app/static/three/`, so the 3D view works with
 ## Window size
 
 We tried windows of 30, 40 and 50 cycles (LSTM with 3 seeds each, and XGBoost). To compare them fairly, every window size was scored on the same validation windows (windows ending at cycle 50 or later). Window 50 was best for both models on all three datasets, so `config.WINDOW_SIZE = 50`. With 50, test engines shorter than 50 cycles are padded (7 in FD001, 24 in FD002, 20 in FD004).
+
+## Integration and Live Monitoring (Member 8)
+
+### Installation
+
+Create and activate a virtual environment:
+
+```bash
+python -m venv .venv
+
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+# Install all dependencies
+python -m pip install -r requirements.txt
+```
+
+Download the required datasets:
+
+```bash
+python download_data.py
+```
+
+### Run the Complete Application
+
+Start both the FastAPI backend and Streamlit dashboard with one command:
+
+```bash
+python run.py
+```
+
+Services:
+
+- Dashboard: http://localhost:8501
+- API: http://127.0.0.1:8000
+- API Documentation: http://127.0.0.1:8000/docs
+
+Press `CTRL+C` to stop both services.
+
+### Live Monitoring
+
+Live Monitoring simulates sensor readings for all engines in a selected test dataset.
+
+It processes engine predictions in batches using the selected model and updates the monitoring status at every cycle.
+
+Available endpoints:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/monitor/start` | Start a monitoring run |
+| POST | `/monitor/stop` | Stop the active run |
+| GET | `/monitor/status` | Get current monitoring status |
+| GET | `/monitor/events?since_id=0` | Retrieve new monitoring alerts |
+
+Example request:
+
+```json
+{
+  "dataset": "FD001",
+  "model": "gru",
+  "speed": 5
+}
+```
+
+The monitoring process runs in a background thread and automatically stops when all engines reach their final cycle.
+
+### CSV Prediction Upload
+
+Upload sensor readings for one engine:
+
+`POST /datasets/{dataset}/predict-file`
+
+The endpoint validates the CSV structure, checks required columns, applies the project's preprocessing pipeline, and returns the predicted RUL and health status.
+
+Only one engine is allowed per uploaded file.
+
+### Alert Management
+
+- `PATCH /alerts/{id}`: Acknowledge an alert.
+- `GET /alerts/summary?dataset=FD001`: Get acknowledged and unacknowledged Warning and Critical alert counts.
+
+### Maintenance Report
+
+`GET /reports/maintenance?dataset=FD001&model=gru`
+
+Downloads a CSV report containing:
+
+- Engine ID
+- Number of cycles
+- Predicted RUL
+- Health status
+- Recommended maintenance action
+- Alert count
+
+The report is sorted by predicted RUL in ascending order.
+
+### Integration Tests
+
+Run all project tests:
+
+```bash
+python -m pytest -q
+```
+
+Run monitoring tests only:
+
+```bash
+python -m pytest tests/test_monitor.py -v
+```
+
+Current validation results:
+
+- Monitoring tests: 7 passed.
+- Full project test suite: 49 passed, 2 skipped.
+
+Detailed documentation: `reports/integration_monitoring_section.md`.

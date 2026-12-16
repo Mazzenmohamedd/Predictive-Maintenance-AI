@@ -1,10 +1,39 @@
 """Every call from the dashboard to the FastAPI backend goes through here."""
 import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
 
 import httpx
 import streamlit as st
 
-API_URL = os.environ.get("MAINTAI_API", "http://127.0.0.1:8000")
+API_URL = os.environ.get("MAINTAI_API", "http://127.0.0.1:8000").rstrip("/")
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@st.cache_resource(show_spinner="Starting the MaintAI API (first visit only, about a minute) ...")
+def start_embedded_api():
+    """For hosting the whole project as one Streamlit app (Streamlit Community Cloud): download the data
+    if it is missing, then run the FastAPI backend in a background thread of this same process.
+    The dashboard still talks to it over HTTP, exactly as to a separate API. Runs once per server."""
+    if not (ROOT / "data" / "processed" / "FD001" / "test.parquet").exists():
+        subprocess.run([sys.executable, "download_data.py"], cwd=ROOT, check=True)
+    sys.path.insert(0, str(ROOT))
+    import uvicorn
+    from api.main import app
+    port = int(API_URL.rsplit(":", 1)[-1])
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(120):                      # wait until it answers
+        try:
+            httpx.get(API_URL + "/", timeout=2)
+            return True
+        except httpx.HTTPError:
+            time.sleep(1)
+    raise RuntimeError("the embedded API did not start")
+
 
 
 def request(method, path, params=None, json=None, files=None, text=False):
@@ -12,7 +41,7 @@ def request(method, path, params=None, json=None, files=None, text=False):
     On any error the page shows why and stops, instead of crashing later."""
     params = {k: v for k, v in (params or {}).items() if v is not None}
     try:
-        response = httpx.request(method, API_URL + path, params=params, json=json, files=files, timeout=60)
+        response = httpx.request(method, API_URL + path, params=params, json=json, files=files, timeout=120)
     except httpx.HTTPError:
         st.error(f"Can't reach the MaintAI API at {API_URL}. Start it from the project folder with "
                  "`uvicorn api.main:app` and reload this page.")

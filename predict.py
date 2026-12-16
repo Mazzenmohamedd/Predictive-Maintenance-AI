@@ -1,4 +1,6 @@
 """Prediction for the backend: load a saved model and turn a window of sensor readings into a RUL.
+The models run with onnxruntime from the files export_models.py writes, so the server needs no torch
+(training and compare.py still use torch).
 
     from predict import predict_rul, health_status, predict_engine
     rul = predict_rul(window, "FD001")        # window: (WINDOW_SIZE, n_sensors), scaled like windows.py
@@ -9,32 +11,30 @@ from functools import lru_cache
 
 import joblib
 import numpy as np
-import torch
+import onnxruntime
+import pandas as pd
 
 import config
-import train
 from data_loading import apply_condition_scalers, assign_conditions, load_and_clean, split_and_scale
 
-MODEL_NAMES = list(train.MODELS)   # ["lstm", "gru"]
+MODEL_NAMES = ["lstm", "gru"]
+MODELS_DIR = config.BASE_DIR / "models"
+PRECOMPUTED = config.BASE_DIR / "results" / "precomputed_rul.parquet"   # written by export_models.py
 
 
 @lru_cache(maxsize=None)   # load every model only once
-def load_models(dataset, model_name=config.API_MODEL):
-    models = train.load_ensemble(train.MODELS_DIR / f"{model_name}_{dataset}.pt")
-    for model in models:
-        model.eval()
-    return models
+def load_model(dataset, model_name=config.API_MODEL):
+    """The saved 5-seed ensemble as one ONNX model: it averages the seeds and clips at 0 itself."""
+    return onnxruntime.InferenceSession(str(MODELS_DIR / f"{model_name}_{dataset}.onnx"),
+                                        providers=["CPUExecutionProvider"])
 
 
 def predict_windows(windows, dataset, model_name=config.API_MODEL, batch_size=512):
     """Many windows at once: (n, WINDOW_SIZE, n_sensors) -> n predicted RULs (average of the ensemble)."""
     windows = np.asarray(windows, dtype=np.float32)
-    preds = []
-    with torch.no_grad():
-        for start in range(0, len(windows), batch_size):
-            X = torch.tensor(windows[start:start + batch_size]).to(train.DEVICE)
-            preds.append(np.mean([model(X).cpu().numpy() for model in load_models(dataset, model_name)], axis=0))
-    return np.clip(np.concatenate(preds), 0, None)
+    model = load_model(dataset, model_name)
+    return np.concatenate([model.run(None, {"window": windows[start:start + batch_size]})[0]
+                           for start in range(0, len(windows), batch_size)])
 
 
 def predict_rul(window, dataset, model_name=config.API_MODEL):
@@ -135,3 +135,19 @@ def predict_fleet(dataset, model_name=config.API_MODEL):
     last = scaled_df.sort_values("cycle").groupby("unit_id").last()
     return [{"engine": e, "cycles": int(last.loc[e, "cycle"]), "rul": round(float(r), 2),
              "status": health_status(r), "true_rul": float(last.loc[e, "RUL"])} for e, r in zip(ids, ruls)]
+
+
+@lru_cache(maxsize=None)
+def load_precomputed():
+    return pd.read_parquet(PRECOMPUTED) if PRECOMPUTED.exists() else None
+
+
+def rul_trajectories(dataset, model_name=config.API_MODEL):
+    """Predicted RUL at every cycle of every test engine: {engine: array, one value per cycle}.
+    Read from results/precomputed_rul.parquet (export_models.py) when it is there, so replaying the whole
+    fleet costs nothing; otherwise predicted now, which takes about half a minute per dataset on a CPU."""
+    table = load_precomputed()
+    if table is not None and (table["dataset"] == dataset).any():
+        rows = table[table["dataset"] == dataset].sort_values(["engine", "cycle"])
+        return {int(e): part[model_name].to_numpy() for e, part in rows.groupby("engine")}
+    return {e: predict_windows(engine_windows(dataset, e), dataset, model_name) for e in engine_ids(dataset)}

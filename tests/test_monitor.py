@@ -31,7 +31,9 @@ def fresh_monitor(tmp_path, monkeypatch):
 
 @pytest.fixture
 def setup_monitor(fresh_monitor, monkeypatch):
-    """Fake engine data: 2 engines of 2 cycles, so the logic is tested without the models."""
+    """Fake engine data: 2 engines of 2 cycles, so the logic is tested without the models
+    (and without the precomputed RUL file, so the fake predictions below are used)."""
+    monkeypatch.setattr(predict, "load_precomputed", lambda: None)
     monkeypatch.setattr(
         predict,
         "engine_ids",

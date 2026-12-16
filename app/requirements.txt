@@ -1,0 +1,24 @@
+# What Streamlit Community Cloud installs (it reads the requirements file next to app/main.py).
+# There the API runs inside the dashboard app (MAINTAI_EMBED_API), so this holds both.
+# No torch: the API runs the models with onnxruntime (export_models.py). For local work use the
+# requirements.txt in the project folder.
+
+# models and data
+numpy>=1.26,<3
+pandas>=2.1,<4
+pyarrow>=14
+scikit-learn>=1.3,<2
+joblib>=1.3
+onnxruntime>=1.17
+huggingface-hub>=0.20    # download_data.py
+
+# backend
+fastapi>=0.110
+uvicorn>=0.27
+pydantic>=2.5,<3
+python-multipart>=0.0.9
+
+# dashboard
+streamlit>=1.50,<2
+plotly>=5.20,<8
+httpx>=0.27,<1

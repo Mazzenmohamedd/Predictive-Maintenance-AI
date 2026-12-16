@@ -195,6 +195,11 @@ def test_alerts_can_be_acknowledged(client):
     assert client.get("/alerts/summary").json()["Critical"] == {"seen": 1, "unseen": 2}    # all datasets
 
     assert client.patch("/alerts/9999").status_code == 404
+
+    ids = [a["id"] for a in client.get("/alerts").json()]                 # mark many at once
+    assert client.patch("/alerts", json={"ids": ids + [9999]}).json() == {"acknowledged": len(ids)}
+    assert client.get("/alerts/summary").json() == {"Warning": {"seen": 1, "unseen": 0},
+                                                    "Critical": {"seen": 3, "unseen": 0}}
     assert client.get("/alerts/summary", params={"dataset": "FD003"}).status_code == 404
 
 

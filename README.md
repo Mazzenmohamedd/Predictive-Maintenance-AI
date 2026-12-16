@@ -247,6 +247,10 @@ A dark, interactive dashboard on top of the API, with a top bar for the pages an
 - While it runs, the page updates once a second: progress, live status counts, one marker per engine coloured and shaped by status, the alerts as they arrive (with a toast) and the fleet's status over the run.
 - "Mark as seen" acknowledges the run's alerts.
 
+**05 · Upload CSV.** Upload the raw readings of one engine (C-MAPSS columns, one engine per file) and get its predicted RUL, status and recommended action, with charts of its sensors. The ten files in `samples/` are real test engines (Healthy, Warning, Critical and a short history), and the page can use or download them in one click. Pick the matching dataset at the top first: each dataset has its own scalers.
+
+The Overview also has a **Download maintenance report** button (CSV for Excel: every engine, most urgent first, with its action and alert count).
+
 The API gained four things for the dashboard:
 - `GET /components`: the engine parts and their sensors.
 - `GET /datasets/{dataset}/fleet`: every engine at its last cycle, in one batch. The first call also logs these predictions and their alerts.

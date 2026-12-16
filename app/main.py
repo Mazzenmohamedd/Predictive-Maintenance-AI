@@ -26,12 +26,13 @@ pages = [
     st.Page("pages/simulator.py", title="3D Simulator", icon=":material/view_in_ar:"),
     st.Page("pages/sensors.py", title="Sensors", icon=":material/monitoring:"),
     st.Page("pages/monitor.py", title="Live Monitoring", icon=":material/sensors:"),
+    st.Page("pages/upload.py", title="Upload CSV", icon=":material/upload_file:"),
 ]
 page = st.navigation(pages, position="hidden")   # our own top bar below replaces the sidebar menu
 
 # ---------- top bar: logo on the left, one tab per page on the right ----------
 with st.container(key="topnav"):
-    logo, *tabs = st.columns([2.4] + [1] * len(pages), vertical_alignment="center")
+    logo, *tabs = st.columns([1.7] + [1] * len(pages), vertical_alignment="center")
     logo.markdown(theme.LOGO, unsafe_allow_html=True)
     for col, p in zip(tabs, pages):
         current = p.url_path == page.url_path

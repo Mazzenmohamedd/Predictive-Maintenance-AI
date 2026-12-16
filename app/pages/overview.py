@@ -77,6 +77,12 @@ with right:
         st.session_state.engine = int(pick)
         st.session_state.engine_dataset = dataset
         st.switch_page("pages/simulator.py")
+    st.download_button("Download maintenance report", api_client.maintenance_report(dataset, model),
+                       file_name=f"maintenance_{dataset}_{model}.csv", mime="text/csv",
+                       icon=":material/download:", use_container_width=True,
+                       help="Every engine, most urgent first, with its predicted RUL, status, recommended action "
+                            "(maintain now / plan within N cycles / no action) and how many alerts it has had. "
+                            "Opens in Excel.")
 
 st.write("")
 left, right = st.columns([2.1, 1])

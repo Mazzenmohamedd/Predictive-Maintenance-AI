@@ -1,9 +1,9 @@
+"""Live fleet monitoring: replay every test engine of a dataset from its first cycle, as if the sensors
+sent one new reading per engine every 1/speed seconds. Each reading is predicted (all engines in one batch),
+saved, and creates an alert when the engine's status changes (database.save_prediction).
 
-"""Background live monitoring for NASA C-MAPSS engines."""
-
+It runs in a background thread so the API keeps answering other requests. One run at a time."""
 import threading
-import time
-from datetime import datetime
 
 import numpy as np
 
@@ -11,232 +11,104 @@ import config
 import predict
 from api import database
 
-
-_lock = threading.Lock()
+_lock = threading.Lock()          # guards _state, read by the API while the thread writes it
 _stop_event = threading.Event()
 _thread = None
 
-_state = {
-    "running": False,
-    "run_id": None,
-    "dataset": None,
-    "model": None,
-    "speed": None,
-    "engines": {},
-    "error": None,
-}
+_state = {"running": False, "run_id": None, "dataset": None, "model": None, "speed": None,
+          "engines": {}, "error": None}
 
 
-def _finish_run(run_id):
-    """Record the time when a monitoring run finishes."""
+def _run(dataset, model, speed, run_id, windows):
+    """Cycle by cycle: predict every engine that still has a reading, save it, wait 1/speed seconds."""
     conn = database.connect()
     try:
-        conn.execute(
-            "UPDATE monitor_runs SET stopped_at = ? WHERE id = ?",
-            (datetime.now().isoformat(timespec="seconds"), run_id),
-        )
-        conn.commit()
+        engines = sorted(windows)
+        n_cycles = max(len(w) for w in windows.values())
+        for i in range(n_cycles):
+            if _stop_event.is_set():
+                break
+            active = [e for e in engines if i < len(windows[e])]   # engines that have not reached their end
+            ruls = predict.predict_windows(np.stack([windows[e][i] for e in active]), dataset, model)
+            updates = {}
+            for engine, rul in zip(active, ruls):
+                rul = round(float(rul), 2)
+                p = {"dataset": dataset, "engine": engine, "cycle": i + 1, "model": model,
+                     "rul": rul, "status": predict.health_status(rul), "run_id": run_id}
+                database.save_prediction(conn, p, commit=False)
+                updates[engine] = {"cycle": i + 1, "rul": rul, "status": p["status"]}
+            conn.commit()                                            # once per cycle, not per engine
+            with _lock:
+                for engine, update in updates.items():
+                    _state["engines"][engine].update(update)
+            if i + 1 < n_cycles and _stop_event.wait(1 / speed):   # wait, unless stop is pressed meanwhile
+                break
+    except Exception as error:   # keep the reason for the dashboard instead of dying silently
+        with _lock:
+            _state["error"] = str(error)
     finally:
+        database.finish_run(conn, run_id)
         conn.close()
-
-    with _lock:
-        if _state["run_id"] == run_id:
+        with _lock:
             _state["running"] = False
 
 
-def _monitor_worker(dataset, model, speed, run_id, windows):
-    """Predict all active engines in batches, one cycle at a time."""
-    try:
-        engine_ids = sorted(windows)
-        max_cycles = max(len(windows[e]) for e in engine_ids)
-
-        for cycle_index in range(max_cycles):
-            if _stop_event.is_set():
-                break
-
-            active_engines = [
-                e for e in engine_ids
-                if cycle_index < len(windows[e])
-            ]
-
-            if not active_engines:
-                break
-
-            batch = np.stack([
-                windows[e][cycle_index] for e in active_engines
-            ])
-
-            ruls = predict.predict_windows(batch, dataset, model)
-            conn = database.connect()
-
-            try:
-                for engine, rul in zip(active_engines, ruls):
-                    cycle = cycle_index + 1
-                    rul = float(np.asarray(rul).reshape(-1)[0])
-                    status = predict.health_status(rul)
-
-                    prediction = {
-                        "dataset": dataset,
-                        "engine": engine,
-                        "cycle": cycle,
-                        "model": model,
-                        "rul": round(rul, 2),
-                        "status": status,
-                        "run_id": run_id,
-                    }
-
-                    database.save_prediction(conn, prediction)
-
-                    with _lock:
-                        _state["engines"][engine].update({
-                            "cycle": cycle,
-                            "last_cycle": len(windows[engine]),
-                            "rul": round(rul, 2),
-                            "status": status,
-                        })
-            finally:
-                conn.close()
-
-            if cycle_index + 1 < max_cycles:
-                if _stop_event.wait(1.0 / speed):
-                    break
-
-    except Exception as error:
-        with _lock:
-            _state["error"] = str(error)
-
-    finally:
-        _finish_run(run_id)
-
-
-def start_monitor(dataset, model="gru", speed=1):
-    """Start a new monitoring run."""
+def start_monitor(dataset, model=config.API_MODEL, speed=1.0):
+    """Start a run and return its id. RuntimeError if one is already running, ValueError on bad input."""
     global _thread
-
     if dataset not in config.DATASETS:
-        raise ValueError(f"Unknown dataset: {dataset}")
-
-    if model not in ("lstm", "gru"):
-        raise ValueError("Model must be lstm or gru")
-
+        raise ValueError(f"unknown dataset {dataset}")
+    if model not in predict.MODEL_NAMES:
+        raise ValueError(f"model must be one of {predict.MODEL_NAMES}")
     if speed <= 0:
-        raise ValueError("Speed must be greater than zero")
+        raise ValueError("speed must be more than 0 cycles per second")
 
     with _lock:
         if _state["running"]:
-            raise RuntimeError("Monitoring is already running")
-
-        engine_ids = predict.engine_ids(dataset)
-
-        # Prepare all engine windows before starting the background thread.
-        windows = {
-            engine: predict.engine_windows(dataset, engine)
-            for engine in engine_ids
-        }
-
+            raise RuntimeError("a monitoring run is already going, stop it first")
+        windows = {e: predict.engine_windows(dataset, e) for e in predict.engine_ids(dataset)}
         conn = database.connect()
         try:
-            cursor = conn.execute(
-                """INSERT INTO monitor_runs
-                (dataset, model, speed, started_at)
-                VALUES (?, ?, ?, ?)""",
-                (
-                    dataset,
-                    model,
-                    speed,
-                    datetime.now().isoformat(timespec="seconds"),
-                ),
-            )
-            run_id = cursor.lastrowid
-            conn.commit()
+            run_id = database.start_run(conn, dataset, model, speed)
         finally:
             conn.close()
-
         _stop_event.clear()
-
-        _state.update({
-            "running": True,
-            "run_id": run_id,
-            "dataset": dataset,
-            "model": model,
-            "speed": speed,
-            "error": None,
-            "engines": {
-                engine: {
-                    "engine": engine,
-                    "cycle": 0,
-                    "last_cycle": len(windows[engine]),
-                    "rul": None,
-                    "status": "Not started",
-                }
-                for engine in engine_ids
-            },
-        })
-
-        _thread = threading.Thread(
-            target=_monitor_worker,
-            args=(dataset, model, speed, run_id, windows),
-            daemon=True,
-        )
+        _state.update({"running": True, "run_id": run_id, "dataset": dataset, "model": model,
+                       "speed": speed, "error": None,
+                       "engines": {e: {"engine": e, "cycle": 0, "last_cycle": len(w), "rul": None,
+                                       "status": "Not started"} for e, w in windows.items()}})
+        _thread = threading.Thread(target=_run, args=(dataset, model, speed, run_id, windows), daemon=True)
         _thread.start()
-
     return {"run_id": run_id, "running": True}
 
 
 def stop_monitor():
-    """Request the current monitoring run to stop."""
     with _lock:
         if not _state["running"]:
-            return {"running": False, "message": "No active monitoring run"}
-
+            return {"running": False, "message": "no monitoring run is going"}
         _stop_event.set()
-        return {"running": True, "message": "Stop requested"}
+    return {"running": True, "message": "stop requested, the run ends after the current cycle"}
 
 
 def get_status():
-    """Return current run information and per-engine status."""
+    """The current (or last) run: every engine's cycle, RUL and status, and counts per status."""
     with _lock:
-        engines = list(_state["engines"].values())
-
-        counts = {
-            "Healthy": 0,
-            "Warning": 0,
-            "Critical": 0,
-        }
-
-        for engine in engines:
-            if engine["status"] in counts:
-                counts[engine["status"]] += 1
-
-        return {
-            "running": _state["running"],
-            "run_id": _state["run_id"],
-            "dataset": _state["dataset"],
-            "model": _state["model"],
-            "speed": _state["speed"],
-            "engines": engines,
-            "counts": counts,
-            "error": _state["error"],
-        }
+        engines = [dict(e) for e in _state["engines"].values()]
+        counts = {s: sum(e["status"] == s for e in engines) for s in ("Healthy", "Warning", "Critical")}
+        return {**{k: _state[k] for k in ("running", "run_id", "dataset", "model", "speed", "error")},
+                "engines": engines, "counts": counts}
 
 
 def get_events(since_id=0):
-    """Return alerts created after the supplied alert ID."""
+    """Alerts of the current run with an id above `since_id`, oldest first."""
     with _lock:
         run_id = _state["run_id"]
-
     if run_id is None:
         return []
-
     conn = database.connect()
     try:
-        rows = conn.execute(
-            """SELECT * FROM alerts
-            WHERE id > ? AND run_id = ?
-            ORDER BY id ASC""",
-            (since_id, run_id),
-        ).fetchall()
-
+        rows = conn.execute("SELECT * FROM alerts WHERE run_id = ? AND id > ? ORDER BY id",
+                            (run_id, since_id))
         return [dict(row) for row in rows]
     finally:
         conn.close()

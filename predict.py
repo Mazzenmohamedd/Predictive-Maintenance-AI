@@ -7,12 +7,13 @@
 """
 from functools import lru_cache
 
+import joblib
 import numpy as np
 import torch
 
 import config
 import train
-from data_loading import load_and_clean, split_and_scale
+from data_loading import apply_condition_scalers, assign_conditions, load_and_clean, split_and_scale
 
 MODEL_NAMES = list(train.MODELS)   # ["lstm", "gru"]
 
@@ -63,16 +64,38 @@ def engine_ids(dataset):
     return sorted(int(e) for e in test_df["unit_id"].unique())
 
 
-def window_at(dataset, engine, cycle):
-    """The last WINDOW_SIZE cycles of an engine up to `cycle`. Engines that have run fewer cycles
-    are padded by repeating their first reading, like the test windows in windows.py."""
-    _, scaled_df, sensor_cols = load_test_data(dataset)
-    engine_df = scaled_df[scaled_df["unit_id"] == engine].sort_values("cycle")
-    readings = engine_df[engine_df["cycle"] <= cycle][sensor_cols].values[-config.WINDOW_SIZE:]
+def last_window(readings):
+    """The last WINDOW_SIZE rows of scaled readings. Shorter histories are padded by repeating
+    their first reading, like the test windows in windows.py."""
+    readings = np.asarray(readings)[-config.WINDOW_SIZE:]
     if len(readings) < config.WINDOW_SIZE:
         pad = np.repeat(readings[:1], config.WINDOW_SIZE - len(readings), axis=0)
         readings = np.vstack([pad, readings])
     return readings
+
+
+def window_at(dataset, engine, cycle):
+    """The window of an engine at `cycle`: its last WINDOW_SIZE cycles up to there."""
+    _, scaled_df, sensor_cols = load_test_data(dataset)
+    engine_df = scaled_df[scaled_df["unit_id"] == engine].sort_values("cycle")
+    return last_window(engine_df[engine_df["cycle"] <= cycle][sensor_cols].values)
+
+
+@lru_cache(maxsize=None)
+def load_preprocessing(dataset):
+    """The operating-condition KMeans and per-condition scalers used for the test data."""
+    load_test_data(dataset)   # fits and saves them exactly like in training
+    folder = config.ARTIFACTS_DIR / dataset
+    return joblib.load(folder / "conditions_kmeans.pkl"), joblib.load(folder / "scalers.pkl")
+
+
+def window_from_raw(raw_df, dataset):
+    """Raw readings of one engine (C-MAPSS columns incl. the 3 settings) -> the model's window,
+    prepared like the test data: same operating conditions, same scalers, same padding."""
+    _, _, sensor_cols = load_test_data(dataset)
+    kmeans, scalers = load_preprocessing(dataset)
+    df = apply_condition_scalers(assign_conditions(raw_df, kmeans), scalers, sensor_cols)
+    return last_window(df.sort_values("cycle")[sensor_cols].values)
 
 
 def predict_engine(dataset, engine, cycle=None, model_name=config.API_MODEL):

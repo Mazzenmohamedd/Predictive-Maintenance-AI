@@ -1,4 +1,3 @@
-
 # Integration and Live Monitoring
 
 ## 1. Overview
@@ -53,7 +52,7 @@ For every monitoring cycle, the system:
 
 Predictions are processed in batches using `predict.engine_windows` and `predict.predict_windows`.
 
-The monitoring process runs in a background thread, allowing the API to remain responsive.
+The monitoring process runs in a background thread, allowing the API to remain responsive. The thread keeps one database connection for the whole run and commits once per cycle, after all the engines of that cycle are saved.
 
 ### Monitoring API Endpoints
 
@@ -76,7 +75,13 @@ Example start request:
 
 The start endpoint returns a unique `run_id`.
 
-The system prevents multiple monitoring runs from running simultaneously and automatically stops when all engines reach their final cycle.
+The system prevents multiple monitoring runs from running simultaneously (a second start returns HTTP 409) and automatically stops when all engines reach their final cycle. A stop request ends the run after the current cycle, and the next start gets a new `run_id`.
+
+A full FD001 run with the GRU was checked against the rest of the system:
+
+- The last RUL of every engine equals the RUL from `/datasets/FD001/fleet` (largest difference 0.03 cycles, from batching).
+- The number of alerts equals the number of status changes (69 of 69).
+- The run saves one prediction per engine per cycle, about 13,000 rows for FD001.
 
 ## 4. Database Integration
 
@@ -101,12 +106,11 @@ Endpoint:
 The endpoint:
 - Validates the uploaded CSV file.
 - Checks the required sensor and setting columns.
-- Rejects empty files.
-- Rejects files containing multiple engines.
-- Applies the same preprocessing pipeline and saved artifacts.
-- Predicts RUL and returns the health status.
+- Rejects empty files, missing columns, non-numeric values, repeated cycles and files containing multiple engines (HTTP 422).
+- Prepares the readings with `predict.window_from_raw`, the same operating conditions, scalers and padding as the test data.
+- Predicts RUL with the chosen model (`?model=gru` by default, or `lstm`) and returns the health status.
 
-Invalid input returns HTTP 422.
+Uploading the raw readings of a test engine gives the same RUL as `/datasets/{dataset}/engines/{engine}/predict` (checked on engines of FD001, FD002 and FD004, with both models).
 
 ## 6. Alert Management
 
@@ -133,51 +137,34 @@ Endpoint:
 
 `GET /reports/maintenance?dataset=FD001&model=gru`
 
-Generates a downloadable CSV maintenance report.
+Generates a downloadable CSV maintenance report of every test engine at its last cycle. The RUL and status come from the same batch prediction as `/fleet` (`predict.predict_fleet`), so the report is complete and current even when nothing was predicted before or a monitoring run was stopped early. Only the alert count comes from the database.
 
-The report contains:
+| Column | Content |
+|---|---|
+| `engine`, `cycles` | Engine ID and the number of cycles it has run |
+| `predicted_rul`, `status` | Predicted RUL and health status |
+| `action` | `maintain now` (Critical), `plan within N cycles` (Warning, N = cycles left before it turns Critical), `no action` (Healthy) |
+| `alerts` | Number of alerts of the engine for this dataset and model |
 
-- Engine ID
-- Number of cycles
-- Predicted RUL
-- Health status
-- Recommended maintenance action
-- Number of alerts
-
-Results are sorted by predicted RUL in ascending order.
+Results are sorted by predicted RUL in ascending order (most urgent first).
 
 ## 8. Testing and Validation
 
-The monitoring functionality is covered by automated tests in:
+`tests/test_monitor.py` (13 tests):
+- Monitoring logic with a fake model: start, no two runs at once, stop, alerts, invalid dataset, model and speed, the run saved in `monitor_runs`.
+- An older database gets the new columns without losing its rows.
+- Alert acknowledgement and summary through the API, and the input checks of the monitoring endpoints.
+- With the real GRU: a full FD001 run ends at the `/fleet` RUL of every engine with one alert per status change, while the API keeps answering; a run can be stopped early and restarted with a new `run_id`.
 
-`tests/test_monitor.py`
-
-The tests cover:
-- Starting a monitoring run.
-- Preventing multiple simultaneous runs.
-- Stopping monitoring.
-- Creating alerts.
-- Invalid dataset validation.
-- Invalid model validation.
-- Invalid speed validation.
-
-CSV upload validation was also tested for:
-- Valid single-engine CSV.
-- Multiple-engine CSV.
-- Empty CSV.
-- Missing required columns.
+`tests/test_end_to_end.py` (16 tests, on FD001, FD002 and FD004 with the real models):
+- An engine predicted Healthy and then Critical through the API creates exactly one alert.
+- The RMSE of `/fleet` reproduces the test RMSE of `results/comparison.csv` for both models.
+- The CSV upload gives the same RUL as `/predict`, also for a history shorter than the window, and rejects bad files with HTTP 422.
+- The maintenance report lists every engine with the current fleet prediction and the right action, and counts alerts.
 
 ### Test Results
 
-Monitoring tests:
-
-`7 passed`
-
-Full project test suite:
-
-`49 passed, 2 skipped`
-
-The API, dashboard, CSV prediction endpoint, and monitoring functionality were also manually tested.
+Full project test suite: `73 passed`.
 
 ## 9. Conclusion
 

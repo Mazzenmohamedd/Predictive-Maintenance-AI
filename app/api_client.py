@@ -7,11 +7,12 @@ import streamlit as st
 API_URL = os.environ.get("MAINTAI_API", "http://127.0.0.1:8000")
 
 
-def request(method, path, params=None, json=None):
-    """One call to the API. On any error the page shows why and stops, instead of crashing later."""
+def request(method, path, params=None, json=None, files=None, text=False):
+    """One call to the API, returning its JSON (or its text with text=True, for CSV downloads).
+    On any error the page shows why and stops, instead of crashing later."""
     params = {k: v for k, v in (params or {}).items() if v is not None}
     try:
-        response = httpx.request(method, API_URL + path, params=params, json=json, timeout=60)
+        response = httpx.request(method, API_URL + path, params=params, json=json, files=files, timeout=60)
     except httpx.HTTPError:
         st.error(f"Can't reach the MaintAI API at {API_URL}. Start it from the project folder with "
                  "`uvicorn api.main:app` and reload this page.")
@@ -19,7 +20,7 @@ def request(method, path, params=None, json=None):
     if response.status_code != 200:
         st.error(f"API error {response.status_code} on {path}: {response.json().get('detail', response.text)}")
         st.stop()
-    return response.json()
+    return response.text if text else response.json()
 
 
 def get(path, **params):
@@ -86,3 +87,16 @@ def stop_monitor():
 
 def acknowledge_alerts(alert_ids):
     return request("PATCH", "/alerts", json={"ids": list(alert_ids)})
+
+
+# ---------- CSV upload and maintenance report ----------
+
+@st.cache_data(show_spinner="Predicting from the file ...")
+def predict_file(dataset, model, name, content):
+    """RUL of one engine from an uploaded CSV of its raw readings (cached per file, so reruns are free)."""
+    return request("POST", f"/datasets/{dataset}/predict-file", {"model": model},
+                   files={"file": (name, content, "text/csv")})
+
+
+def maintenance_report(dataset, model):   # not cached: the alert counts change
+    return request("GET", "/reports/maintenance", {"dataset": dataset, "model": model}, text=True)

@@ -113,11 +113,11 @@ def use_test_client(client, monkeypatch):
     """Send the dashboard's API calls to the in-process API (no server needed)."""
     import api_client
 
-    def request(method, path, params=None, json=None):
+    def request(method, path, params=None, json=None, files=None, text=False):
         params = {k: v for k, v in (params or {}).items() if v is not None}
-        response = client.request(method, path, params=params, json=json)
+        response = client.request(method, path, params=params, json=json, files=files)
         assert response.status_code == 200, response.text
-        return response.json()
+        return response.text if text else response.json()
     monkeypatch.setattr(api_client, "request", request)
 
 
@@ -129,7 +129,7 @@ def run_page(page):
 
 
 @needs_data
-@pytest.mark.parametrize("page", ["overview", "simulator", "sensors", "monitor"])
+@pytest.mark.parametrize("page", ["overview", "simulator", "sensors", "monitor", "upload"])
 def test_page_runs_without_errors(page, client, monkeypatch):
     """Run every page once against the real API code."""
     use_test_client(client, monkeypatch)
@@ -172,3 +172,23 @@ def test_monitor_page_starts_and_shows_a_run(client, monkeypatch, no_run):
     stop = next(b for b in at.button if b.label == "Stop")
     stop.click().run()
     assert not at.exception, at.exception
+
+
+@needs_data
+def test_upload_page_predicts_a_sample(client, monkeypatch):
+    use_test_client(client, monkeypatch)
+    at = run_page("upload")
+    assert any("Upload a file or use a sample" in m.value for m in at.markdown)
+    next(b for b in at.button if b.label == "Use this sample").click().run()   # first FD001 sample: engine 34
+    assert not at.exception, at.exception
+    expected = predict.predict_engine("FD001", 34)
+    page = " ".join(m.value for m in at.markdown)
+    assert f'<div class="value">{expected["rul"]:.0f}</div>' in page and "Maintain now" in page
+    assert len(at.get("plotly_chart")) == 1
+
+
+def test_every_sample_file_has_the_expected_columns():
+    for path in (ROOT / "samples").glob("*.csv"):
+        df = pd.read_csv(path)
+        assert df["unit_id"].nunique() == 1 and df["cycle"].is_unique, path.name
+        assert {"setting_1", "setting_2", "setting_3", "T30", "Ps30"} <= set(df.columns), path.name

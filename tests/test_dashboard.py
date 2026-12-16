@@ -109,18 +109,66 @@ def test_scaled_sensors_include_the_condition(client):
 
 # ---------- dashboard pages ----------
 
-@needs_data
-@pytest.mark.parametrize("page", ["overview", "simulator", "sensors"])
-def test_page_runs_without_errors(page, client, monkeypatch):
-    """Run every page once against the real API code (in-process, no server needed)."""
-    from streamlit.testing.v1 import AppTest
+def use_test_client(client, monkeypatch):
+    """Send the dashboard's API calls to the in-process API (no server needed)."""
     import api_client
 
-    def get(path, **params):
-        return client.get(path, params={k: v for k, v in params.items() if v is not None}).json()
-    monkeypatch.setattr(api_client, "get", get)
+    def request(method, path, params=None, json=None):
+        params = {k: v for k, v in (params or {}).items() if v is not None}
+        response = client.request(method, path, params=params, json=json)
+        assert response.status_code == 200, response.text
+        return response.json()
+    monkeypatch.setattr(api_client, "request", request)
 
+
+def run_page(page):
+    from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "app" / "pages" / f"{page}.py"), default_timeout=120)
     at.session_state["dataset"], at.session_state["model"] = "FD001", "gru"
+    return at.run()
+
+
+@needs_data
+@pytest.mark.parametrize("page", ["overview", "simulator", "sensors", "monitor"])
+def test_page_runs_without_errors(page, client, monkeypatch):
+    """Run every page once against the real API code."""
+    use_test_client(client, monkeypatch)
+    at = run_page(page)
+    assert not at.exception, at.exception
+
+
+@pytest.fixture
+def no_run():
+    """No monitoring run before or after the test."""
+    from api import monitor
+
+    def stop():
+        monitor.stop_monitor()
+        if monitor._thread and monitor._thread.is_alive():
+            monitor._thread.join(timeout=60)
+        monitor._state.update({"running": False, "run_id": None, "engines": {}, "error": None})
+    stop()
+    yield
+    stop()
+
+
+@needs_data
+def test_monitor_page_starts_and_shows_a_run(client, monkeypatch, no_run):
+    import time
+    from api import monitor
+    use_test_client(client, monkeypatch)
+    at = run_page("monitor")
+    assert any("No run yet" in m.value for m in at.markdown)
+
+    at.button[0].click().run()                                 # Start
+    assert not at.exception, at.exception
+    assert monitor.get_status()["running"] and monitor.get_status()["dataset"] == "FD001"
+    time.sleep(1.5)
     at.run()
+    assert not at.exception, at.exception
+    assert at.get("progress") and len(at.get("plotly_chart")) >= 1
+    assert any("Running FD001" in m.value for m in at.markdown)
+
+    stop = next(b for b in at.button if b.label == "Stop")
+    stop.click().run()
     assert not at.exception, at.exception

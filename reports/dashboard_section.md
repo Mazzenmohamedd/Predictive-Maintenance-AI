@@ -6,12 +6,12 @@ Show the predictions in a way an engineer can act on: which engines need mainten
 
 ## Structure
 
-`streamlit run app/main.py` (with the API running) opens a dark dashboard with three pages. The dataset (FD001 / FD002 / FD004) and the model (GRU or LSTM ensemble) are chosen once under the top navigation bar and apply to every page.
+`streamlit run app/main.py` (with the API running) opens a dark dashboard with four pages. The dataset (FD001 / FD002 / FD004) and the model (GRU or LSTM ensemble) are chosen once under the top navigation bar and apply to every page.
 
 - `app/main.py`: top navigation bar, dataset and model choice, and theme.
 - `app/api_client.py`: the only place that calls the API. Results that do not change are cached, and a clear message is shown if the API is not running.
 - `app/theme.py`: colours, cards and chart styling.
-- `app/pages/`: the three pages.
+- `app/pages/`: the four pages.
 - `app/engine3d.html`: the 3D simulator (three.js), embedded in page 02.
 
 ## Pages
@@ -34,6 +34,14 @@ Show the predictions in a way an engineer can act on: which engines need mainten
 - Operating conditions: raw vs per-condition normalised readings. In FD002 and FD004 the raw values jump between six levels and hide the wear, which is why the data is normalised per condition.
 - Degradation curves: predicted vs true RUL over the engine's life, and each part's drift.
 - Sensor comparison: one sensor across several engines, lined up at their latest reading.
+
+**04 · Live monitoring.**
+- A Start button asks the API to replay every test engine of the chosen dataset from its first cycle (`/monitor/start`), at 1 to 100 cycles per second; Stop ends it at any moment.
+- While a run is going the page polls `/monitor/status` and `/monitor/events` once a second (a Streamlit fragment, so only this part of the page reloads) and stops polling when the run ends.
+- A progress bar, live Healthy / Warning / Critical counts, a grid with one marker per engine (colour and shape by status), the alerts as they arrive, and the fleet's status counts over the run.
+- Every new alert shows a toast; at high speed there is one toast per update, the newest Critical first, so the page is not flooded.
+- "Mark as seen" acknowledges the run's alerts in one call (`PATCH /alerts`).
+- A full FD001 run ends with the same counts as the Overview (59 Healthy, 15 Warning, 26 Critical with the GRU) after 69 alerts.
 
 ## Engine colour and sensor drift (`health.py`)
 
@@ -71,3 +79,4 @@ The size of the move is used, not its direction, because some sensors (for examp
 - Engines near failure drift more than healthy ones.
 - The new endpoints: components, fleet (which logs its alerts only once), trajectory, and scaled sensors.
 - Each dashboard page runs from start to end without errors, using Streamlit's AppTest against the real API code.
+- The live monitoring page starts a real run, shows its progress, grid and status, and stops it.

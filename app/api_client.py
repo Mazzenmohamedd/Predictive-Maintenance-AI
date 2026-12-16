@@ -7,10 +7,11 @@ import streamlit as st
 API_URL = os.environ.get("MAINTAI_API", "http://127.0.0.1:8000")
 
 
-def get(path, **params):
-    params = {k: v for k, v in params.items() if v is not None}
+def request(method, path, params=None, json=None):
+    """One call to the API. On any error the page shows why and stops, instead of crashing later."""
+    params = {k: v for k, v in (params or {}).items() if v is not None}
     try:
-        response = httpx.get(API_URL + path, params=params, timeout=60)
+        response = httpx.request(method, API_URL + path, params=params, json=json, timeout=60)
     except httpx.HTTPError:
         st.error(f"Can't reach the MaintAI API at {API_URL}. Start it from the project folder with "
                  "`uvicorn api.main:app` and reload this page.")
@@ -19,6 +20,10 @@ def get(path, **params):
         st.error(f"API error {response.status_code} on {path}: {response.json().get('detail', response.text)}")
         st.stop()
     return response.json()
+
+
+def get(path, **params):
+    return request("GET", path, params)
 
 
 # data that does not change while the app runs is cached
@@ -59,3 +64,25 @@ def comparison(dataset):
 
 def alerts(dataset, limit=20):   # not cached: new alerts can arrive at any time
     return get("/alerts", dataset=dataset, limit=limit)
+
+
+# ---------- live monitoring: never cached, the run changes every second ----------
+
+def monitor_status():
+    return get("/monitor/status")
+
+
+def monitor_events(since_id=0):
+    return get("/monitor/events", since_id=since_id)
+
+
+def start_monitor(dataset, model, speed):
+    return request("POST", "/monitor/start", json={"dataset": dataset, "model": model, "speed": speed})
+
+
+def stop_monitor():
+    return request("POST", "/monitor/stop")
+
+
+def acknowledge_alerts(alert_ids):
+    return request("PATCH", "/alerts", json={"ids": list(alert_ids)})

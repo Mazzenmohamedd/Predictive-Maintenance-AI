@@ -16,7 +16,7 @@ SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23"]
 
 CSS = f"""
 <style>
-.block-container {{ padding-top: 1.6rem; padding-bottom: 2rem; max-width: 1500px; }}
+.block-container {{ padding-top: 4.2rem; padding-bottom: 2rem; max-width: 1500px; }}   /* clear of Streamlit Cloud's top bar */
 [data-testid="stSidebar"] {{ border-right: 1px solid {BORDER}; }}
 .eyebrow {{ color: {ACCENT}; font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; }}
 .page-title {{ font-size: 1.9rem; font-weight: 700; margin: .1rem 0 .2rem 0; color: {TEXT}; }}
@@ -41,11 +41,11 @@ CSS = f"""
 .brand .tile {{ width: 52px; height: 52px; border-radius: 14px; background: {ACCENT}; display: flex;
                 align-items: center; justify-content: center; flex-shrink: 0; }}
 .brand .name {{ font-size: 1.9rem; font-weight: 800; color: {TEXT}; line-height: 1; letter-spacing: -.01em; }}
-.brand .tag {{ color: {MUTED}; font-size: .85rem; margin-top: 5px; }}
+.brand .tag {{ color: {MUTED}; font-size: .85rem; margin-top: 5px; white-space: nowrap; }}
 .st-key-topnav button {{ min-height: 58px; border-radius: 14px; font-weight: 700; font-size: 1.05rem;
                          background: {PANEL}; border: 1px solid {BORDER}; color: {TEXT};
                          box-shadow: 0 2px 0 rgba(0,0,0,.35); }}
-.st-key-topnav button p {{ font-size: 1.05rem; font-weight: 700; }}
+.st-key-topnav button p {{ font-size: clamp(.85rem, 1vw, 1.05rem); font-weight: 700; white-space: nowrap; }}
 .st-key-topnav button:hover {{ border-color: {ACCENT}; color: {ACCENT}; }}
 .st-key-topnav button[kind="primary"] {{ background: {ACCENT}; border-color: {ACCENT}; color: #06121f; }}
 .st-key-topnav button[kind="primary"]:hover {{ color: #06121f; }}
@@ -62,7 +62,7 @@ LOGO = f"""<div class="brand"><div class="tile">
 <path d="M0-2.6C3-6 3-9 1-11.5M2.3 1.3C6.7 2.3 9.5 1 10.5-2M-2.3 1.3C-3.7 5.6-2.4 8.4.8 10.5
          M-2.3-1.3C-6.7-2.3-9.5-1-10.5 2"/></svg>
 </div><div><div class="name">MaintAI</div>
-<div class="tag">Turbofan predictive maintenance · NASA C-MAPSS</div></div></div>"""
+<div class="tag">Predictive maintenance · C-MAPSS</div></div></div>"""
 
 
 def apply():

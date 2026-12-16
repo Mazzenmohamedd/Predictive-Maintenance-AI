@@ -203,6 +203,16 @@ def alerts_summary(dataset: str | None = None, conn=Depends(get_db)):
     return database.alert_summary(conn, dataset)
 
 
+class AlertIdsIn(BaseModel):
+    ids: list[int]
+
+
+@app.patch("/alerts")
+def acknowledge_alerts(body: AlertIdsIn, conn=Depends(get_db)):
+    """Mark several alerts as seen in one call (the dashboard's "mark all as seen")."""
+    return {"acknowledged": database.acknowledge_alerts(conn, body.ids)}
+
+
 @app.patch("/alerts/{alert_id}")
 def acknowledge_alert(alert_id: int, conn=Depends(get_db)):
     """Mark an alert as seen."""

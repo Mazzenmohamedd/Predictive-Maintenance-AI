@@ -242,6 +242,11 @@ A dark, interactive dashboard on top of the API, with a top bar for the pages an
 - **Degradation curves:** predicted vs true RUL, and the drift of each part over the engine's life.
 - **Sensor comparison:** one sensor across several engines, lined up at their latest reading.
 
+**04 · Live Monitoring.** It follows a live monitoring run (see *Integration and live monitoring* below):
+- Start and Stop the replay of every test engine of the chosen dataset, at 1 to 100 cycles per second.
+- While it runs, the page updates once a second: progress, live status counts, one marker per engine coloured and shaped by status, the alerts as they arrive (with a toast) and the fleet's status over the run.
+- "Mark as seen" acknowledges the run's alerts.
+
 The API gained four things for the dashboard:
 - `GET /components`: the engine parts and their sensors.
 - `GET /datasets/{dataset}/fleet`: every engine at its last cycle, in one batch. The first call also logs these predictions and their alerts.
@@ -279,6 +284,7 @@ The database gained a `monitor_runs` table (`dataset`, `model`, `speed`, `starte
 |---|---|
 | `POST /datasets/{dataset}/predict-file?model=gru` | RUL and status from an uploaded CSV of one engine's raw readings (C-MAPSS columns: `unit_id`, `cycle`, `setting_1-3` and the sensors). It is prepared exactly like the test data, so a test engine gives the same RUL as `/predict`. 422 for an empty file, a missing column, a non-numeric value, a repeated cycle or more than one engine. Not saved |
 | `PATCH /alerts/{id}` | marks an alert as seen (404 if there is no such alert) |
+| `PATCH /alerts` `{"ids": [1, 2, 3]}` | marks several alerts as seen in one call; returns how many were found |
 | `GET /alerts/summary?dataset=FD001` | `{"Warning": {"seen": n, "unseen": n}, "Critical": {...}}` (all datasets without `dataset`) |
 | `GET /reports/maintenance?dataset=FD001&model=gru` | CSV download of every test engine at its last cycle, lowest RUL first: `engine, cycles, predicted_rul, status, action, alerts`. The action is `maintain now` (Critical), `plan within N cycles` (Warning, N = cycles left before it turns Critical) or `no action` (Healthy) |
 

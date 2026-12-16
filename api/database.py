@@ -90,6 +90,14 @@ def acknowledge_alert(conn, alert_id):
     return updated == 1
 
 
+def acknowledge_alerts(conn, alert_ids):
+    """Mark many alerts as seen in one go. Returns how many were found."""
+    updated = conn.executemany("UPDATE alerts SET acknowledged = 1 WHERE id = ?",
+                               [(i,) for i in alert_ids]).rowcount
+    conn.commit()
+    return updated
+
+
 def alert_summary(conn, dataset=None):
     """{"Warning": {"seen": n, "unseen": n}, "Critical": {...}}"""
     summary = {s: {"seen": 0, "unseen": 0} for s in ("Warning", "Critical")}

@@ -4,16 +4,18 @@
 
 Interactive docs: http://127.0.0.1:8000/docs
 """
+import io
 from typing import Literal
 
 import pandas as pd
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 import config
 import health
 import predict
-from api import database
+from api import database, monitor
 
 app = FastAPI(title="MaintAI API", description="RUL prediction for NASA C-MAPSS engines")
 
@@ -144,6 +146,34 @@ def predict_window(dataset: str, body: WindowIn):
     return {"dataset": dataset, "model": body.model, "rul": round(rul, 2), "status": predict.health_status(rul)}
 
 
+@app.post("/datasets/{dataset}/predict-file")
+async def predict_file(dataset: str, file: UploadFile = File(...), model: ModelName = config.API_MODEL):
+    """Predict from a CSV of one engine's raw readings (C-MAPSS columns: unit_id, cycle, the 3 settings
+    and the sensors). It is prepared like the test data, so a test engine gives the same RUL as /predict.
+    Not saved: the engine is not one of ours."""
+    check_dataset(dataset)
+    _, _, sensor_cols = predict.load_test_data(dataset)
+    columns = ["unit_id", "cycle"] + config.SETTING_COLS + sensor_cols
+    try:
+        df = pd.read_csv(io.BytesIO(await file.read()))
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError):
+        raise HTTPException(422, "the file is empty or not a CSV")
+    missing = [c for c in columns if c not in df.columns]
+    if df.empty or missing:
+        raise HTTPException(422, f"missing columns: {missing}" if missing else "the CSV has no rows")
+    df = df[columns].apply(pd.to_numeric, errors="coerce")
+    if df.isna().any().any():
+        raise HTTPException(422, "the CSV has empty or non-numeric values")
+    if df["unit_id"].nunique() != 1:
+        raise HTTPException(422, "the CSV must hold the readings of exactly one engine")
+    if df["cycle"].duplicated().any():
+        raise HTTPException(422, "every cycle must appear only once")
+
+    rul = predict.predict_rul(predict.window_from_raw(df, dataset), dataset, model)
+    return {"dataset": dataset, "engine": int(df["unit_id"].iloc[0]), "cycle": int(df["cycle"].max()),
+            "model": model, "rul": round(rul, 2), "status": predict.health_status(rul)}
+
+
 @app.get("/comparison")
 def comparison(dataset: str | None = None):
     """XGBoost vs LSTM vs GRU metrics from results/comparison.csv."""
@@ -163,3 +193,83 @@ def predictions(dataset: str | None = None, engine: int | None = None, limit: in
 def alerts(dataset: str | None = None, engine: int | None = None, status: Status | None = None,
            limit: int = 100, conn=Depends(get_db)):
     return database.get_rows(conn, "alerts", dataset, engine, status, limit)
+
+
+@app.get("/alerts/summary")
+def alerts_summary(dataset: str | None = None, conn=Depends(get_db)):
+    """How many Warning and Critical alerts were seen (acknowledged) and how many were not."""
+    if dataset is not None:
+        check_dataset(dataset)
+    return database.alert_summary(conn, dataset)
+
+
+@app.patch("/alerts/{alert_id}")
+def acknowledge_alert(alert_id: int, conn=Depends(get_db)):
+    """Mark an alert as seen."""
+    if not database.acknowledge_alert(conn, alert_id):
+        raise HTTPException(404, f"alert {alert_id} not found")
+    return {"id": alert_id, "acknowledged": True}
+
+
+# ---------- live fleet monitoring (see api/monitor.py) ----------
+
+class MonitorStartIn(BaseModel):
+    dataset: str
+    model: ModelName = config.API_MODEL
+    speed: float = 1.0    # cycles per second
+
+
+@app.post("/monitor/start")
+def start_monitoring(body: MonitorStartIn):
+    """Replay every test engine of a dataset from its first cycle, predicting and saving each new reading.
+    409 if a run is already going."""
+    check_dataset(body.dataset)
+    try:
+        return monitor.start_monitor(body.dataset, body.model, body.speed)
+    except RuntimeError as error:
+        raise HTTPException(409, str(error))
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+
+
+@app.post("/monitor/stop")
+def stop_monitoring():
+    return monitor.stop_monitor()
+
+
+@app.get("/monitor/status")
+def monitoring_status():
+    """The current (or last) run: every engine's cycle, RUL and status, and how many are in each status."""
+    return monitor.get_status()
+
+
+@app.get("/monitor/events")
+def monitoring_events(since_id: int = 0):
+    """Alerts of the current run with an id above `since_id` (the dashboard polls this)."""
+    if since_id < 0:
+        raise HTTPException(422, "since_id must be zero or more")
+    return monitor.get_events(since_id)
+
+
+# ---------- maintenance report ----------
+
+def maintenance_action(rul, status):
+    if status == "Critical":
+        return "maintain now"
+    if status == "Warning":
+        return f"plan within {max(1, int(rul - config.CRITICAL_RUL))} cycles"   # before it turns Critical
+    return "no action"
+
+
+@app.get("/reports/maintenance")
+def maintenance_report(dataset: str, model: ModelName = config.API_MODEL, conn=Depends(get_db)):
+    """CSV of every test engine at its last cycle, most urgent (lowest RUL) first, with what to do
+    and how many alerts the engine has had."""
+    check_dataset(dataset)
+    alert_counts = database.alert_counts(conn, dataset, model)
+    rows = [{"engine": e["engine"], "cycles": e["cycles"], "predicted_rul": e["rul"], "status": e["status"],
+             "action": maintenance_action(e["rul"], e["status"]), "alerts": alert_counts.get(e["engine"], 0)}
+            for e in predict.predict_fleet(dataset, model)]
+    csv = pd.DataFrame(rows).sort_values("predicted_rul").to_csv(index=False)
+    return StreamingResponse(iter([csv]), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="maintenance_{dataset}_{model}.csv"'})

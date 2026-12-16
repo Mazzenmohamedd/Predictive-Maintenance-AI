@@ -1,5 +1,27 @@
 # Predictive Maintenance AI (NASA C-MAPSS)
 
+## How to run
+
+From a fresh clone, in the project folder (Python 3.11 or newer):
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate              # Windows; on Linux / macOS: source .venv/bin/activate
+pip install -r requirements.txt     # everything: models, API, dashboard and tests
+python download_data.py             # the C-MAPSS data into data/processed/
+python run.py                       # starts the API and the dashboard together
+```
+
+- Dashboard: http://localhost:8501
+- API docs (try every endpoint in the browser): http://127.0.0.1:8000/docs
+- `Ctrl+C` stops both.
+
+The trained models are in `models/`, so nothing has to be trained first. The first request for a dataset takes a few seconds while its data is prepared.
+
+To run the two parts on their own instead: `uvicorn api.main:app` and, in a second terminal, `streamlit run app/main.py`.
+
+Tests: `python -m pytest -q`.
+
 ## Data
 
 We use the cleaned C-MAPSS version on Hugging Face:
@@ -156,8 +178,7 @@ Tests: `pytest tests/test_compare.py`.
 ## Backend (FastAPI + SQLite)
 
 ```bash
-pip install fastapi uvicorn httpx
-uvicorn api.main:app --reload        # from the project folder
+uvicorn api.main:app --reload        # from the project folder (or python run.py for API + dashboard)
 ```
 
 Interactive docs (try every endpoint in the browser): http://127.0.0.1:8000/docs
@@ -198,9 +219,7 @@ Tests: `pytest tests/test_backend.py` (one of them checks that the API reproduce
 ## Dashboard (Streamlit)
 
 ```bash
-pip install streamlit plotly
-uvicorn api.main:app                 # terminal 1: the API
-streamlit run app/main.py            # terminal 2: the dashboard, http://localhost:8501
+python run.py                        # the API and the dashboard, http://localhost:8501
 ```
 
 A dark, interactive dashboard on top of the API, with a top bar for the pages and one dataset and model choice that every page uses. Every number on it comes from the API.
@@ -234,3 +253,33 @@ three.js r147 (MIT) is bundled in `app/static/three/`, so the 3D view works with
 ## Window size
 
 We tried windows of 30, 40 and 50 cycles (LSTM with 3 seeds each, and XGBoost). To compare them fairly, every window size was scored on the same validation windows (windows ending at cycle 50 or later). Window 50 was best for both models on all three datasets, so `config.WINDOW_SIZE = 50`. With 50, test engines shorter than 50 cycles are padded (7 in FD001, 24 in FD002, 20 in FD004).
+
+## Integration and live monitoring
+
+`requirements.txt` holds every dependency, and `run.py` starts the API and the dashboard with one command (see *How to run* at the top).
+
+### Live fleet monitoring
+
+The API replays every test engine of a dataset from its first cycle, as if the sensors sent one new reading per engine every `1/speed` seconds. Each reading is predicted (all engines in one batch), saved with the run's id, and creates an alert when the engine's status changes, with the same rule as above. It runs in a background thread (`api/monitor.py`), so the API keeps answering other requests; one run at a time. When every engine reaches its last cycle the run ends on its own.
+
+| Endpoint | Returns |
+|---|---|
+| `POST /monitor/start` `{"dataset": "FD001", "model": "gru", "speed": 5}` | `run_id`. 409 if a run is already going, 404 for an unknown dataset |
+| `POST /monitor/stop` | stops the run after the current cycle |
+| `GET /monitor/status` | `running`, `run_id`, `dataset`, `model`, `speed`, `error`, every engine's `cycle` / `last_cycle` / `rul` / `status`, and `counts` per status |
+| `GET /monitor/events?since_id=0` | alerts of the current run with an id above `since_id`, oldest first (the dashboard polls it) |
+
+A full run ends with the same RUL as `/fleet` for every engine, and makes exactly one alert per status change (both checked by `tests/test_monitor.py` with the real model). A full FD001 run saves about 13,000 predictions.
+
+The database gained a `monitor_runs` table (`dataset`, `model`, `speed`, `started_at`, `stopped_at`), a `run_id` column in `predictions` and `alerts` (empty outside monitoring) and an `acknowledged` column in `alerts`. An older `maintai.db` gets the new columns when the API opens it, without losing its rows.
+
+### Other endpoints
+
+| Endpoint | Returns |
+|---|---|
+| `POST /datasets/{dataset}/predict-file?model=gru` | RUL and status from an uploaded CSV of one engine's raw readings (C-MAPSS columns: `unit_id`, `cycle`, `setting_1-3` and the sensors). It is prepared exactly like the test data, so a test engine gives the same RUL as `/predict`. 422 for an empty file, a missing column, a non-numeric value, a repeated cycle or more than one engine. Not saved |
+| `PATCH /alerts/{id}` | marks an alert as seen (404 if there is no such alert) |
+| `GET /alerts/summary?dataset=FD001` | `{"Warning": {"seen": n, "unseen": n}, "Critical": {...}}` (all datasets without `dataset`) |
+| `GET /reports/maintenance?dataset=FD001&model=gru` | CSV download of every test engine at its last cycle, lowest RUL first: `engine, cycles, predicted_rul, status, action, alerts`. The action is `maintain now` (Critical), `plan within N cycles` (Warning, N = cycles left before it turns Critical) or `no action` (Healthy) |
+
+Tests: `pytest tests/test_end_to_end.py tests/test_monitor.py`. The end-to-end tests run on all three datasets with the real models: a Healthy then a Critical prediction gives exactly one alert, `/fleet` reproduces the test RMSE of `comparison.csv`, the CSV upload gives the same RUL as `/predict`, and the report matches the fleet. The report section is in `reports/integration_monitoring_section.md`.

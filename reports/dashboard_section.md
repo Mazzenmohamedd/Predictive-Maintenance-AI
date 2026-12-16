@@ -35,9 +35,9 @@ Show the predictions in a way an engineer can act on: which engines need mainten
 - Degradation curves: predicted vs true RUL over the engine's life, and each part's drift.
 - Sensor comparison: one sensor across several engines, lined up at their latest reading.
 
-## Part colours (`health.py`)
+## Engine colour and sensor drift (`health.py`)
 
-The models predict a single RUL; they do not say which part is wearing out. To colour the 3D engine we added a separate, simple indicator.
+The models predict a single RUL for the whole engine; they do not say which part is wearing out. So the 3D engine is coloured as one piece by the predicted status: green while Healthy, amber in Warning, red in Critical (it changes smoothly and pulses while Critical). Next to it, the side panel shows a separate, simple indicator per part as bars.
 
 1. Each part is linked to the C-MAPSS sensors that measure it:
    - Fan: Nf, NRf, BPR
@@ -61,7 +61,7 @@ The size of the move is used, not its direction, because some sensors (for examp
 
 20 / 30 keeps healthy engines near 5% over their whole life, while engines near failure stay far above.
 
-**Limitation.** In C-MAPSS one fault (HPC degradation, plus fan degradation in FD004) changes almost every sensor, because the parts are linked. Near the end of life several parts therefore drift together. The colours are a visual aid, not a diagnosis of which part failed. For that reason they use their own steel-to-violet scale instead of the green / amber / red of the health status, and the page labels them "not a diagnosis".
+**Limitation.** In C-MAPSS one fault (HPC degradation, plus fan degradation in FD004) changes almost every sensor, because the parts are linked. Near the end of life several parts therefore drift together. The bars are a visual aid, not a diagnosis of which part failed. For that reason they use their own steel-to-violet scale instead of the green / amber / red of the health status, are never painted on the 3D parts, and the page labels them "not a diagnosis". (An earlier version coloured each 3D part by its drift; near failure all parts reached 90-100% and the engine looked uniformly worn, while suggesting a per-part fault the model never predicts.)
 
 ## Tests (`tests/test_dashboard.py`)
 

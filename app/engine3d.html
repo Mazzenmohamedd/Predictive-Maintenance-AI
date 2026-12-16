@@ -19,8 +19,6 @@
   #title { position:absolute; top:12px; left:14px; font-size:12px; color:var(--muted); letter-spacing:.12em; text-transform:uppercase; }
   #title b { color:var(--text); font-size:15px; letter-spacing:.04em; display:block; margin-top:2px; }
   #legend { position:absolute; top:56px; left:14px; font-size:11px; color:var(--muted); line-height:1.7; }
-  .ramp { display:inline-block; width:110px; height:8px; border-radius:4px; vertical-align:0; margin:0 4px;
-          background:linear-gradient(90deg, #59616e, #8f6bd8, #d9a6ff); }
   .chip { display:inline-block; font-size:10px; padding:0 6px; border-radius:999px; border:1px dashed var(--muted);
           color:var(--muted); margin-left:4px; vertical-align:1px; }
   .sep-line { border-top:1px solid var(--border); margin:8px 0; }
@@ -65,8 +63,9 @@
   <div id="viewport">
     <div id="labels"></div>
     <div id="title">3D engine simulator<b id="titleEngine"></b></div>
-    <div id="legend">Part colour = sensor drift indicator (not a diagnosis)<br>
-      0% <span class="ramp"></span> 100%<br>drag to rotate · scroll to zoom · click a part</div>
+    <div id="legend">Engine colour = predicted health status (model output)<br>
+      <span style="color:#0aac23">● Healthy</span> &nbsp;<span style="color:#fbb315">▲ Warning</span> &nbsp;<span style="color:#dc3c3d">■ Critical</span><br>
+      drag to rotate · scroll to zoom · click a part</div>
     <div id="tooltip"></div>
     <div id="toast"></div>
     <div id="toolbar">
@@ -122,8 +121,9 @@ const PARTS = DATA.meta.components;                    // [{id, name, sensors}]
 const SENSORS = DATA.meta.sensors;                      // {T30: {name, unit}}
 let cycleIdx = DATA.startIndex, playing = false, selected = DATA.startPart, explode = 0, showLabels = true;
 
-// sensor drift uses its own one-hue scale (steel -> violet), never the Healthy/Warning/Critical colours,
-// so a bright part is never read as the model's verdict
+// The whole engine takes the colour of the predicted status (the model's only output: one RUL for the engine).
+// Sensor drift per part is a separate heuristic, so its bars use their own one-hue scale (steel -> violet),
+// never the status colours, and are never painted on the 3D parts.
 const RAMP = [[0x59, 0x61, 0x6e], [0x8f, 0x6b, 0xd8], [0xd9, 0xa6, 0xff]];
 function driftColor(d) {
   const t = Math.min(Math.max(d, 0), 100) / 50, i = Math.min(Math.floor(t), 1), f = t - i;
@@ -131,6 +131,7 @@ function driftColor(d) {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 const FAULT_MODES = (DATA.meta.fault_modes || {})[T.dataset] || [];
+const engineTarget = new THREE.Color(STATUS[T.status[cycleIdx]]), engineColor = engineTarget.clone();
 
 // ---------------- scene ----------------
 const viewport = document.getElementById("viewport");
@@ -247,7 +248,9 @@ renderer.domElement.addEventListener("pointermove", e => {
   const id = partAt(e); renderer.domElement.style.cursor = id ? "pointer" : "grab";
   if (!id) { tooltip.style.display = "none"; return; }
   const p = PARTS.find(q => q.id === id), d = T.components[id][cycleIdx], r = viewport.getBoundingClientRect();
-  tooltip.innerHTML = `<b>${p.name}</b><br>sensor drift indicator <b style="color:${driftColor(d)}">${d.toFixed(0)}%</b> · click for sensors`;
+  const st = T.status[cycleIdx];
+  tooltip.innerHTML = `<b>${p.name}</b><br>engine status <b style="color:${STATUS[st]}">${ICON[st]} ${st}</b> (predicted RUL)`
+                    + `<br>sensor drift indicator <b style="color:${driftColor(d)}">${d.toFixed(0)}%</b> · click for sensors`;
   tooltip.style.left = (e.clientX - r.left + 14) + "px"; tooltip.style.top = (e.clientY - r.top + 10) + "px"; tooltip.style.display = "block";
 });
 renderer.domElement.addEventListener("pointerleave", () => tooltip.style.display = "none");
@@ -318,10 +321,9 @@ function update() {
     const d = T.components[p.id][cycleIdx], col = driftColor(d), row = document.getElementById("row-" + p.id);
     row.querySelector(".bar > div").style.width = Math.max(d, 2) + "%"; row.querySelector(".bar > div").style.background = col;
     row.querySelector(".num").textContent = d.toFixed(0) + "%";
-    parts[p.id].mats[0].color.set(col);
-    parts[p.id].mats[0].emissive.set(col); parts[p.id].mats[0].emissiveIntensity = 0.06 + 0.3 * (d / 100);
-    labelEls[p.id].style.color = col; labelEls[p.id].style.borderColor = col;
+    labelEls[p.id].style.color = STATUS[st]; labelEls[p.id].style.borderColor = STATUS[st];
   });
+  engineTarget.set(STATUS[st]);            // the loop eases the parts towards it
   flame.intensity = 0.6 + 1.6 * (1 - Math.min(rul, 125) / 125);
   rulChart(); renderDetail();
 }
@@ -359,9 +361,12 @@ function loop() {
     if (cycleIdx >= N - 1) { playing = false; $("bPlay").textContent = "▶"; $("bPlay").classList.remove("on"); }
   }
   shown += (explode - shown) * Math.min(1, dt * 8);
+  engineColor.lerp(engineTarget, Math.min(1, dt * 4));                       // smooth status change
+  const glow = T.status[cycleIdx] === "Critical" ? 0.22 + 0.12 * Math.sin(t * 5) : 0.12;   // Critical pulses
   for (const id in parts) {
     const p = parts[id]; p.group.position.x = p.offset * shown * 1.15;
     p.group.rotation.x += p.spin * dt * (playing ? 2.4 : 0.6);
+    p.mats[0].color.copy(engineColor); p.mats[0].emissive.copy(engineColor); p.mats[0].emissiveIntensity = glow;
     const isSel = id === selected;
     p.mats[1].emissive.set(isSel ? 0x4da3ff : 0x000000); p.mats[1].emissiveIntensity = isSel ? 0.35 + 0.25 * Math.sin(t * 4) : 0;
   }

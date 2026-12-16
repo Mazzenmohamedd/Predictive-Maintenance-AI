@@ -49,19 +49,20 @@ data = {
 payload = json.dumps(data).replace("</", "<\\/")   # keep the JSON from closing the <script> tag
 components.html(page_template().replace("/*DATA*/", payload), height=760, scrolling=False)
 
-with st.expander("What the three panels mean, and why a bright part is not a diagnosis"):
+with st.expander("What the colours and the three panels mean"):
     st.markdown(
         "**1 · RUL prediction (model output).** The LSTM/GRU predict **one number, the RUL**, and the health "
-        "status (Healthy / Warning / Critical) comes only from that number. The models do not say which part is "
-        "wearing out.\n\n"
+        "status (Healthy / Warning / Critical) comes only from that number. That is why the **whole engine** takes "
+        "the status colour: green while Healthy, amber in Warning, red in Critical. The models do not say which "
+        "part is wearing out, so no single part is coloured on its own.\n\n"
         "**2 · Dataset fault context.** C-MAPSS says which fault modes each dataset simulates (HPC degradation; "
         "plus fan degradation in FD003/FD004). It does not label which mode a given engine has.\n\n"
-        "**3 · Sensor degradation indicators.** The part colours use their own steel-to-violet scale, on purpose "
-        "not the status colours. They are a separate, simple indicator: every part is linked to the C-MAPSS sensors that measure it "
+        "**3 · Sensor degradation indicators.** The bars in this card use their own steel-to-violet scale, on "
+        "purpose not the status colours, and are not painted on the engine. They are a separate, simple indicator: every part is linked to the C-MAPSS sensors that measure it "
         "(for example the high-pressure compressor to T30, P30, Ps30, Nc and NRc). Its **drift** is how far those "
         "sensors have moved from the engine's own first 30 cycles (the drift stays at 0% until those are in), compared with how far they typically move by the "
         "time a training engine fails. 0% means the sensors look like they did at the start; 100% means they have "
         "moved as much as a typical engine's at failure.\n\n"
         "In C-MAPSS one fault (HPC degradation, plus fan degradation in FD004) changes almost every sensor, because "
-        "the parts are linked, so near the end of life several parts drift together. Treat the colours as a "
+        "the parts are linked, so near the end of life several parts drift together. Treat the bars as a "
         "visual aid, not a diagnosis.")

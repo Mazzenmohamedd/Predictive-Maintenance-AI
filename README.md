@@ -234,7 +234,7 @@ A dark, interactive dashboard on top of the API, with a top bar for the pages an
 - Play, pause and step through the engine's life cycle by cycle, at several speeds. The predicted RUL, status and RUL chart update as it plays, and an alert pops up when the status changes.
 - An exploded view slides the parts apart, and the part names can be shown or hidden.
 - The side panel keeps three things apart: (1) the **RUL prediction**, the only model output, which alone sets Healthy / Warning / Critical; (2) the **dataset fault context**, the fault modes the dataset simulates (HPC; HPC or fan in FD004), with no per-engine label; (3) **sensor degradation indicators**, how far each part's sensors have moved from the engine's first 30 cycles, compared with how far they move by failure on the training engines (`health.py`).
-- Parts are coloured on their own steel-to-violet scale, not the status colours, so a bright part is never read as a confirmed fault.
+- The whole engine takes the colour of the predicted status (green Healthy, amber Warning, red Critical), changing smoothly as the life plays, and pulses while Critical. The model predicts one RUL for the whole engine, so no part is coloured on its own; the per-part sensor drift stays as violet bars in the side panel, labelled as a heuristic, not a diagnosis.
 
 **03 · Sensor Analytics.** It has four tabs:
 - **Sensor trends:** raw readings with a 10-cycle average, shaded where the status was Warning or Critical.

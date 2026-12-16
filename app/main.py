@@ -2,7 +2,10 @@
 
     uvicorn api.main:app
     streamlit run app/main.py
+
+(or python run.py for both). With MAINTAI_EMBED_API set, the dashboard starts the API itself (online hosting).
 """
+import os
 import sys
 from pathlib import Path
 
@@ -29,6 +32,10 @@ pages = [
     st.Page("pages/upload.py", title="Upload CSV", icon=":material/upload_file:"),
 ]
 page = st.navigation(pages, position="hidden")   # our own top bar below replaces the sidebar menu
+
+# Hosted as one Streamlit app (Streamlit Community Cloud): run the API inside this app, once per server
+if os.environ.get("MAINTAI_EMBED_API"):
+    api_client.start_embedded_api()
 
 # ---------- top bar: logo on the left, one tab per page on the right ----------
 with st.container(key="topnav"):

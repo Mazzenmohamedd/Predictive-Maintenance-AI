@@ -1,11 +1,13 @@
 """Live fleet monitoring: replay every test engine of a dataset from its first cycle, as if the sensors
-sent one new reading per engine every 1/speed seconds. Each reading is predicted (all engines in one batch),
-saved, and creates an alert when the engine's status changes (database.save_prediction).
+sent one new reading per engine every 1/speed seconds. Each reading's predicted RUL is saved and creates an
+alert when the engine's status changes (database.save_prediction).
+
+The test engines' readings are recorded, so their predicted RUL at every cycle is known in advance
+(predict.rul_trajectories, precomputed by export_models.py): the replay reads it instead of running the
+models for the whole fleet at every cycle, and so it can go at any speed with the same numbers.
 
 It runs in a background thread so the API keeps answering other requests. One run at a time."""
 import threading
-
-import numpy as np
 
 import config
 import predict
@@ -19,20 +21,18 @@ _state = {"running": False, "run_id": None, "dataset": None, "model": None, "spe
           "engines": {}, "error": None}
 
 
-def _run(dataset, model, speed, run_id, windows):
-    """Cycle by cycle: predict every engine that still has a reading, save it, wait 1/speed seconds."""
+def _run(dataset, model, speed, run_id, ruls):
+    """Cycle by cycle: save the predicted RUL of every engine that still has a reading, wait 1/speed seconds."""
     conn = database.connect()
     try:
-        engines = sorted(windows)
-        n_cycles = max(len(w) for w in windows.values())
+        engines = sorted(ruls)
+        n_cycles = max(len(r) for r in ruls.values())
         for i in range(n_cycles):
             if _stop_event.is_set():
                 break
-            active = [e for e in engines if i < len(windows[e])]   # engines that have not reached their end
-            ruls = predict.predict_windows(np.stack([windows[e][i] for e in active]), dataset, model)
             updates = {}
-            for engine, rul in zip(active, ruls):
-                rul = round(float(rul), 2)
+            for engine in [e for e in engines if i < len(ruls[e])]:   # engines that have not reached their end
+                rul = round(float(ruls[engine][i]), 2)
                 p = {"dataset": dataset, "engine": engine, "cycle": i + 1, "model": model,
                      "rul": rul, "status": predict.health_status(rul), "run_id": run_id}
                 database.save_prediction(conn, p, commit=False)
@@ -66,7 +66,7 @@ def start_monitor(dataset, model=config.API_MODEL, speed=1.0):
     with _lock:
         if _state["running"]:
             raise RuntimeError("a monitoring run is already going, stop it first")
-        windows = {e: predict.engine_windows(dataset, e) for e in predict.engine_ids(dataset)}
+        ruls = predict.rul_trajectories(dataset, model)   # {engine: predicted RUL at every cycle}
         conn = database.connect()
         try:
             run_id = database.start_run(conn, dataset, model, speed)
@@ -75,9 +75,9 @@ def start_monitor(dataset, model=config.API_MODEL, speed=1.0):
         _stop_event.clear()
         _state.update({"running": True, "run_id": run_id, "dataset": dataset, "model": model,
                        "speed": speed, "error": None,
-                       "engines": {e: {"engine": e, "cycle": 0, "last_cycle": len(w), "rul": None,
-                                       "status": "Not started"} for e, w in windows.items()}})
-        _thread = threading.Thread(target=_run, args=(dataset, model, speed, run_id, windows), daemon=True)
+                       "engines": {e: {"engine": e, "cycle": 0, "last_cycle": len(r), "rul": None,
+                                       "status": "Not started"} for e, r in ruls.items()}})
+        _thread = threading.Thread(target=_run, args=(dataset, model, speed, run_id, ruls), daemon=True)
         _thread.start()
     return {"run_id": run_id, "running": True}
 

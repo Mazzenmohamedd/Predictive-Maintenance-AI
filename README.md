@@ -4,7 +4,29 @@
 
 It is built on the NASA C-MAPSS turbofan dataset (FD001, FD002 and FD004). LSTM and GRU ensembles predict each engine's **Remaining Useful Life (RUL)**. A FastAPI backend turns the prediction into a health status and raises alerts. A Streamlit dashboard shows the fleet, a 3D engine, the sensors, live monitoring and CSV upload.
 
-![MaintAI overview page: fleet health KPIs, the predicted RUL of every engine coloured by status, and the engines needing attention](docs/images/overview.jpg)
+[![MaintAI demo: how it works, then the five dashboard pages and the test results](docs/demo.webp)](docs/demo.mp4?raw=true)
+
+**[Download the video (1:22, no sound)](docs/demo.mp4?raw=true)** · **[Documentation (PDF)](docs/MaintAI_documentation.pdf)** · **[Live app](https://maintaii.streamlit.app/)**
+
+### What the video shows
+
+| Time | Part | What to look at |
+|---|---|---|
+| 0:05 | How it works | Sensor readings are cleaned, a GRU or LSTM predicts the RUL, and the RUL becomes a health status |
+| 0:13 | Overview | The health of 100 test engines, with the most urgent ones first |
+| 0:26 | 3D Simulator | Engine 34 goes from Healthy (green) to Warning (amber) to Critical (red) as its predicted RUL falls |
+| 0:42 | Sensors | The readings drift away from normal as the engine wears out |
+| 0:50 | Live Monitoring | The whole fleet is replayed, and an alert appears when an engine enters Warning or Critical |
+| 1:03 | Upload CSV | One engine's readings go in; its RUL, status and recommended action come out |
+| 1:13 | Results | 91.5% correct health status and 94.4% of Critical engines caught (GRU, average of the three test sets) |
+
+### How it fits together
+
+The models are trained once. The app then uses them for every prediction.
+
+![Project architecture: data, preparation, training, comparison and export, then the dashboard, the FastAPI backend, the saved files and the three health statuses](docs/images/architecture.png)
+
+The [documentation](docs/MaintAI_documentation.pdf) explains every part in simple words: the data, XGBoost, the LSTM and GRU gates, the backend, the 3D simulator and live monitoring.
 
 ---
 
@@ -154,7 +176,9 @@ The dashboard has a top bar with five pages. The dataset (FD001, FD002 or FD004)
 
 ### 01 · Overview: the whole fleet at a glance
 
-The screenshot at the top of this page. For the chosen dataset:
+![MaintAI overview page: fleet health KPIs, the predicted RUL of every engine coloured by status, and the engines needing attention](docs/images/overview.jpg)
+
+For the chosen dataset:
 
 - **KPI cards:** fleet health (share of Healthy engines), total engines, the Healthy / Warning / Critical counts and the average predicted RUL.
 - **Predicted RUL of every engine**, sorted and coloured by status, with the 30 and 70 thresholds drawn. Clicking a bar opens that engine in the 3D simulator.
@@ -452,7 +476,7 @@ Predictive-Maintenance-AI/
 ├── samples/                # 10 real test-engine CSVs for the upload page
 ├── reports/                # report sections, one per part of the project
 ├── notebooks/, FD001_EDA.ipynb   # exploratory data analysis
-├── docs/images/            # screenshots used in this README
+├── docs/                   # documentation (PDF), demo video, images used in this README
 ├── tests/                  # pytest suite
 ├── requirements.txt        # everything (training, API, dashboard, tests)
 └── app/requirements.txt    # just the app (used by Streamlit Cloud)

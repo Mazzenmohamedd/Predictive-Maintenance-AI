@@ -12,7 +12,6 @@ APP_DIR = Path(__file__).resolve().parents[1]
 
 
 def page_template():
-    """The 3D page with three.js written into it, so it works without internet."""
     html = (APP_DIR / "engine3d.html").read_text(encoding="utf-8")
     three = (APP_DIR / "static" / "three" / "three.min.js").read_text(encoding="utf-8")
     orbit = (APP_DIR / "static" / "three" / "OrbitControls.js").read_text(encoding="utf-8")
@@ -46,7 +45,7 @@ data = {
     "startIndex": len(traj["cycles"]) - 1 if start == "Latest cycle" else 0,
     "startPart": part,
 }
-payload = json.dumps(data).replace("</", "<\\/")   # keep the JSON from closing the <script> tag
+payload = json.dumps(data).replace("</", "<\\/")
 components.html(page_template().replace("/*DATA*/", payload), height=760, scrolling=False)
 
 with st.expander("What the colours and the three panels mean"):

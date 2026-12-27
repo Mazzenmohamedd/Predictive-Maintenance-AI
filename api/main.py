@@ -1,9 +1,3 @@
-"""MaintAI backend. Run from the project folder:
-
-    uvicorn api.main:app --reload
-
-Interactive docs: http://127.0.0.1:8000/docs
-"""
 import io
 from typing import Literal
 
@@ -90,7 +84,7 @@ def components():
             "fault_modes": {d: health.FAULT_MODES[d] for d in config.DATASETS}}
 
 
-saved_fleets = set()   # (dataset, model) already written to the database since the server started
+saved_fleets = set()
 
 
 @app.get("/datasets/{dataset}/fleet")
@@ -129,7 +123,7 @@ def predict_engine(dataset: str, engine: int, cycle: int | None = None,
 
 
 class WindowIn(BaseModel):
-    window: list[list[float]]    # WINDOW_SIZE rows x n_sensors, scaled like the training data
+    window: list[list[float]]
     model: ModelName = config.API_MODEL
 
 
@@ -221,12 +215,10 @@ def acknowledge_alert(alert_id: int, conn=Depends(get_db)):
     return {"id": alert_id, "acknowledged": True}
 
 
-# ---------- live fleet monitoring (see api/monitor.py) ----------
-
 class MonitorStartIn(BaseModel):
     dataset: str
     model: ModelName = config.API_MODEL
-    speed: float = 1.0    # cycles per second
+    speed: float = 1.0
 
 
 @app.post("/monitor/start")
@@ -261,13 +253,11 @@ def monitoring_events(since_id: int = 0):
     return monitor.get_events(since_id)
 
 
-# ---------- maintenance report ----------
-
 def maintenance_action(rul, status):
     if status == "Critical":
         return "maintain now"
     if status == "Warning":
-        return f"plan within {max(1, int(rul - config.CRITICAL_RUL))} cycles"   # before it turns Critical
+        return f"plan within {max(1, int(rul - config.CRITICAL_RUL))} cycles"
     return "no action"
 
 

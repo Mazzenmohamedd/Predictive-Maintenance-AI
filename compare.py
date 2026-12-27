@@ -1,17 +1,8 @@
-"""Compare XGBoost, LSTM and GRU on every dataset.
-
-Writes results/comparison.csv (val and test metrics from evaluate.py) and the
-actual vs predicted plots in results/plots/. Needs the saved models:
-models/lstm_*.pt and models/gru_*.pt (train.py) and artifacts/xgboost/xgb_*.json
-(the XGBoost notebook).
-
-    python compare.py
-"""
 import sys
 import numpy as np
 import pandas as pd
 import matplotlib
-matplotlib.use("Agg")   # only save images, never open a window
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import xgboost as xgb
 from torch.utils.data import DataLoader
@@ -27,11 +18,10 @@ RESULTS_DIR = config.BASE_DIR / "results"
 PLOTS_DIR = RESULTS_DIR / "plots"
 MODEL_NAMES = ["XGBoost", "LSTM", "GRU"]
 COLORS = {"XGBoost": "#257de0", "LSTM": "#f47230", "GRU": "#00b894"}
-STYLES = {"XGBoost": "-", "LSTM": "--", "GRU": "-."}   # second cue next to colour
-N_ENGINES = 4   # validation engines drawn in the per-engine plot
+STYLES = {"XGBoost": "-", "LSTM": "--", "GRU": "-."}
+N_ENGINES = 4
 
 
-# same features as in models/XGBoostBaseline.ipynb: last value, mean and slope of each sensor
 def summary_features(X):
     last = X[:, -1, :]
     mean = X.mean(axis=1)
@@ -41,7 +31,6 @@ def summary_features(X):
 
 
 def load_models(dataset):
-    """Returns one predict function per model: windows (n, window, features) -> RUL (n,)."""
     lstm = train.load_ensemble(train.MODELS_DIR / f"lstm_{dataset}.pt")
     gru = train.load_ensemble(train.MODELS_DIR / f"gru_{dataset}.pt")
     booster = xgb.XGBRegressor()
@@ -59,7 +48,6 @@ def load_models(dataset):
 
 
 def plot_test_scatter(dataset, y_test, preds, path):
-    """Predicted vs actual RUL of every test engine, one panel per model."""
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.3), sharex=True, sharey=True)
     for ax, name in zip(axes, MODEL_NAMES):
         rmse = np.sqrt(np.mean((preds[name] - y_test) ** 2))
@@ -77,9 +65,8 @@ def plot_test_scatter(dataset, y_test, preds, path):
 
 
 def plot_engines(dataset, val_df, sensor_cols, models, path):
-    """RUL over the whole life of a few validation engines: actual vs each model."""
     lives = val_df.groupby("unit_id")["cycle"].max().sort_values()
-    picks = lives.index[np.linspace(0, len(lives) - 1, N_ENGINES).astype(int)]   # short to long lives
+    picks = lives.index[np.linspace(0, len(lives) - 1, N_ENGINES).astype(int)]
     fig, axes = plt.subplots(1, N_ENGINES, figsize=(4 * N_ENGINES, 4), sharey=True)
     for ax, unit in zip(axes, picks):
         engine = val_df[val_df["unit_id"] == unit]

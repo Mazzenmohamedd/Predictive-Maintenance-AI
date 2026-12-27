@@ -1,5 +1,3 @@
-"""Live fleet monitoring: the API replays every test engine from its first cycle (api/monitor.py) and this
-page follows it, polling the run's status and new alerts once a second."""
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -8,8 +6,8 @@ import api_client
 import theme
 
 GRID_COLUMNS = 20
-WAITING = "#3a4150"                                  # engines not predicted yet
-SYMBOLS = {"Healthy": "circle", "Warning": "triangle-up", "Critical": "square"}   # same shapes as the icons
+WAITING = "#3a4150"
+SYMBOLS = {"Healthy": "circle", "Warning": "triangle-up", "Critical": "square"}
 SPEEDS = [1, 2, 5, 10, 25, 50, 100]
 
 dataset, model = st.session_state.dataset, st.session_state.model
@@ -23,7 +21,6 @@ started = api_client.monitor_status()
 
 
 def history(status):
-    """Status counts at every cycle this page has seen during the run (for the chart over time)."""
     if st.session_state.get("monitor_history", {}).get("run_id") != status["run_id"]:
         st.session_state.monitor_history = {"run_id": status["run_id"], "rows": {}}
     rows = st.session_state.monitor_history["rows"]
@@ -34,7 +31,6 @@ def history(status):
 
 
 def fleet_grid(engines):
-    """One marker per engine, coloured and shaped by its status, in engine order."""
     engines = engines.sort_values("engine").reset_index(drop=True)
     engines["col"], engines["row"] = engines.index % GRID_COLUMNS, engines.index // GRID_COLUMNS
     fig = go.Figure()
@@ -50,7 +46,7 @@ def fleet_grid(engines):
                           "<br>predicted RUL %{customdata[3]:.0f}<extra></extra>")
     rows = engines["row"].max() + 1
     fig.update_xaxes(visible=False, range=[-0.7, GRID_COLUMNS - 0.3])
-    fig.update_yaxes(visible=False, range=[rows - 0.4, -0.6])          # engine 1 top left
+    fig.update_yaxes(visible=False, range=[rows - 0.4, -0.6])
     return theme.plotly_layout(fig, height=70 + 34 * rows)
 
 
@@ -77,13 +73,12 @@ def alert_feed(events):
                 f'{rows}</div>', unsafe_allow_html=True)
 
 
-@st.fragment(run_every=1 if started["running"] else None)   # poll only while a run is going
+@st.fragment(run_every=1 if started["running"] else None)
 def live():
     status = api_client.monitor_status()
     if status["running"] != started["running"]:
-        st.rerun()                                         # a run started or ended: switch polling on or off
+        st.rerun()
 
-    # ---------- controls ----------
     c1, c2, c3, c4 = st.columns([1.4, 0.8, 0.8, 2.4], vertical_alignment="bottom")
     speed = c1.select_slider("Speed (cycles per second)", SPEEDS, value=10, disabled=status["running"],
                              help="How fast the replay runs. FD001's longest engine has 303 cycles.")
@@ -115,18 +110,15 @@ def live():
     engines = pd.DataFrame(status["engines"])
     events = api_client.monitor_events()
 
-    # a toast for every alert that arrived since the last poll (a summary if there are many);
-    # alerts that were there before the page opened (seen is None) get none
     seen = st.session_state.get("monitor_seen_id")
     new = [e for e in events if seen is not None and e["id"] > seen]
-    if new:   # one toast per poll, the newest Critical alert first, so a fast replay doesn't flood the page
+    if new:
         e = max(new, key=lambda e: (e["status"] == "Critical", e["id"]))
         more = f" · +{len(new) - 1} more" if len(new) > 1 else ""
         st.toast(f"Engine {e['engine']} entered {e['status']} at cycle {e['cycle']} "
                  f"(predicted RUL {e['rul']:.0f}){more}", icon="🚨" if e["status"] == "Critical" else "⚠️")
     st.session_state.monitor_seen_id = events[-1]["id"] if events else 0
 
-    # ---------- progress and KPIs ----------
     done = int((engines["cycle"] == engines["last_cycle"]).sum())
     cycle, longest = int(engines["cycle"].max()), int(engines["last_cycle"].max())
     st.progress(cycle / longest, text=f"Cycle {cycle} of {longest} · {done} of {len(engines)} engines "

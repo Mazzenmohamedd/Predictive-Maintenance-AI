@@ -1,5 +1,3 @@
-"""The files export_models.py writes: the ONNX models must give the same RUL as the torch ensembles,
-and the precomputed RUL must be what the models predict now (else run python export_models.py again)."""
 import sys
 from pathlib import Path
 
@@ -35,7 +33,7 @@ def test_precomputed_rul_is_what_the_models_predict(dataset):
     table = pd.read_parquet(predict.PRECOMPUTED)
     table = table[table["dataset"] == dataset]
     cycles = predict.load_test_data(dataset)[0].groupby("unit_id")["cycle"].max()
-    assert table.groupby("engine")["cycle"].max().to_dict() == cycles.to_dict()   # every engine, every cycle
+    assert table.groupby("engine")["cycle"].max().to_dict() == cycles.to_dict()
     ids = predict.engine_ids(dataset)
     for engine in [ids[0], ids[-1]]:
         rows = table[table["engine"] == engine].sort_values("cycle")
@@ -47,7 +45,7 @@ def test_precomputed_rul_is_what_the_models_predict(dataset):
 @needs_data
 def test_rul_trajectories_read_the_file_or_predict(monkeypatch):
     from_file = predict.rul_trajectories("FD001", "gru")
-    monkeypatch.setattr(predict, "load_precomputed", lambda: None)    # as if the file were missing
+    monkeypatch.setattr(predict, "load_precomputed", lambda: None)
     computed = predict.rul_trajectories("FD001", "gru")
     assert sorted(from_file) == sorted(computed) == predict.engine_ids("FD001")
     for engine in [1, 34]:

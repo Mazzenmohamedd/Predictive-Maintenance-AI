@@ -1,17 +1,10 @@
-"""MaintAI dashboard. Start the API first, then the dashboard, both from the project folder:
-
-    uvicorn api.main:app
-    streamlit run app/main.py
-
-(or python run.py for both). With MAINTAI_EMBED_API set, the dashboard starts the API itself (online hosting).
-"""
 import os
 import sys
 from pathlib import Path
 
 import streamlit as st
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))   # so pages can import theme and api_client
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import api_client
 import theme
 
@@ -19,8 +12,6 @@ st.set_page_config(page_title="MaintAI · Turbofan Predictive Maintenance", page
                    layout="wide", initial_sidebar_state="collapsed")
 theme.apply()
 
-# Streamlit forgets a widget's value on pages that don't show the widget; copying it keeps the chosen
-# engine when moving between the simulator and the sensor page
 if "engine" in st.session_state:
     st.session_state.engine = st.session_state.engine
 
@@ -31,13 +22,11 @@ pages = [
     st.Page("pages/monitor.py", title="Live Monitoring", icon=":material/sensors:"),
     st.Page("pages/upload.py", title="Upload CSV", icon=":material/upload_file:"),
 ]
-page = st.navigation(pages, position="hidden")   # our own top bar below replaces the sidebar menu
+page = st.navigation(pages, position="hidden")
 
-# Hosted as one Streamlit app (Streamlit Community Cloud): run the API inside this app, once per server
 if os.environ.get("MAINTAI_EMBED_API"):
     api_client.start_embedded_api()
 
-# ---------- top bar: logo on the left, one tab per page on the right ----------
 with st.container(key="topnav"):
     logo, *tabs = st.columns([1.7] + [1] * len(pages), vertical_alignment="center")
     logo.markdown(theme.LOGO, unsafe_allow_html=True)
@@ -48,9 +37,6 @@ with st.container(key="topnav"):
             st.switch_page(p)
 st.markdown('<div class="topnav-rule"></div>', unsafe_allow_html=True)
 
-# ---------- settings row: dataset, model, thresholds ----------
-# Every page reads st.session_state.dataset and .model. They are kept apart from the widgets' own keys
-# because Streamlit resets a widget's value when the page changes; the widgets copy into them instead.
 s = api_client.settings()
 choices = {"dataset": api_client.datasets(), "model": ["gru", "lstm"]}
 for name, options in choices.items():

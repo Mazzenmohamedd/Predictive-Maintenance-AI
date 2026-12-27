@@ -28,7 +28,6 @@ def load_and_clean(dataset_name):
     train_df = assign_conditions(train_df, kmeans)
     test_df = assign_conditions(test_df, kmeans)
 
-    # drop sensors that barely change inside a condition
     candidate_cols = [c for c in train_df.columns if c not in META_COLS and c not in config.SETTING_COLS]
     unique_counts = train_df.groupby("condition")[candidate_cols].nunique().median()
     constant_cols = unique_counts[unique_counts < config.MIN_UNIQUE_VALUES].index.tolist()
@@ -78,7 +77,6 @@ def split_and_scale(train_df, test_df, sensor_cols, dataset_name):
     val_df["RUL"] = val_df["RUL"].clip(upper=config.RUL_CAP)
     te_df["RUL"] = te_df["RUL"].clip(upper=config.RUL_CAP)
 
-    # one scaler per condition, fitted on train engines only
     scalers = fit_condition_scalers(tr_df, sensor_cols)
     tr_df = apply_condition_scalers(tr_df, scalers, sensor_cols)
     val_df = apply_condition_scalers(val_df, scalers, sensor_cols)

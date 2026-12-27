@@ -15,7 +15,7 @@ from windows import EngineDataset
 
 def make_loader(n=64, window=config.WINDOW_SIZE, n_features=14):
     X = np.random.rand(n, window, n_features).astype(np.float32)
-    y = (X[:, -1, 0] * config.RUL_CAP).astype(np.float32)   # simple target the model can learn
+    y = (X[:, -1, 0] * config.RUL_CAP).astype(np.float32)
     return DataLoader(EngineDataset(X, y), batch_size=16, shuffle=False)
 
 
@@ -23,7 +23,7 @@ def make_loader(n=64, window=config.WINDOW_SIZE, n_features=14):
 def test_output_shape(Model):
     model = Model(n_features=14)
     X = torch.rand(8, config.WINDOW_SIZE, 14)
-    assert model(X).shape == (8,)          # one RUL value per window
+    assert model(X).shape == (8,)
 
 
 def test_predict_is_never_negative():
@@ -49,7 +49,6 @@ def test_early_stopping_keeps_the_best_epoch():
     history = train.train_model(model, loader, loader, lr=1e-2, max_epochs=20, patience=3)
     y = loader.dataset.y.numpy()
     rmse_after = np.sqrt(np.mean((train.predict(model, loader) - y) ** 2))
-    # the restored model gives the best validation RMSE seen during training
     assert np.isclose(rmse_after, min(history["val_rmse"]), atol=1e-3)
 
 

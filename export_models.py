@@ -1,13 +1,3 @@
-"""Run once after training (python train.py ...). It writes the two files the API uses, so the server
-needs no torch:
-
-1. models/{model}_{dataset}.onnx: each saved 5-seed ensemble as one ONNX graph. It averages the seeds
-   and clips at 0, exactly like the torch ensemble, and runs with onnxruntime.
-2. results/precomputed_rul.parquet: the predicted RUL at every cycle of every test engine. Live monitoring
-   replays it instead of predicting the whole fleet again at every cycle.
-
-    python export_models.py
-"""
 import pandas as pd
 import torch
 
@@ -17,7 +7,6 @@ import train
 
 
 class Ensemble(torch.nn.Module):
-    """The seeds of one ensemble in one graph: their average, clipped at 0."""
     def __init__(self, models):
         super().__init__()
         self.models = torch.nn.ModuleList(models)
@@ -26,7 +15,6 @@ class Ensemble(torch.nn.Module):
         return torch.clamp(torch.stack([model(window) for model in self.models]).mean(0), min=0)
 
 
-# 1. export every ensemble
 for dataset in config.DATASETS:
     n_sensors = len(predict.load_test_data(dataset)[2])
     for name in predict.MODEL_NAMES:
@@ -37,7 +25,6 @@ for dataset in config.DATASETS:
                           dynamic_axes={"window": {0: "batch"}, "rul": {0: "batch"}})
         print(f"exported models/{name}_{dataset}.onnx")
 
-# 2. predict every cycle of every test engine with the exported models
 tables = []
 for dataset in config.DATASETS:
     for engine in predict.engine_ids(dataset):

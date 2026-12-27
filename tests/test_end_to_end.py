@@ -1,5 +1,3 @@
-"""The whole chain on every dataset, with the real models:
-data -> windows -> model -> RUL -> status -> API -> database -> alert, plus the CSV upload and the report."""
 import io
 import sys
 from pathlib import Path
@@ -21,13 +19,12 @@ needs_data = pytest.mark.skipif(not (config.DATA_DIR / "FD001").exists(), reason
 def client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from api import main
-    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.db")   # never touch the real database
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(main, "saved_fleets", set())
     return TestClient(main.app)
 
 
 def raw_engine_csv(dataset, engine):
-    """An engine's raw readings as a user would upload them (C-MAPSS columns, settings included)."""
     raw = pd.read_parquet(config.DATA_DIR / dataset / "test.parquet")
     return raw[raw["unit_id"] == engine].drop(columns=["RUL", "dataset", "split"]).to_csv(index=False)
 
@@ -40,7 +37,6 @@ def upload(client, dataset, csv, **params):
 @needs_data
 @pytest.mark.parametrize("dataset", config.DATASETS)
 def test_healthy_then_critical_gives_exactly_one_alert(client, dataset):
-    # an engine that starts Healthy and ends Critical
     engine = next(e["engine"] for e in predict.predict_fleet(dataset) if e["status"] == "Critical"
                   and predict.predict_engine(dataset, e["engine"], 1)["status"] == "Healthy")
     first = client.get(f"/datasets/{dataset}/engines/{engine}/predict", params={"cycle": 1}).json()
@@ -79,7 +75,7 @@ def test_csv_upload_gives_the_same_rul_as_predict(client, dataset):
 
 @needs_data
 def test_csv_upload_short_history_is_padded_like_predict(client):
-    raw = pd.read_csv(io.StringIO(raw_engine_csv("FD002", 5))).head(20)    # fewer cycles than WINDOW_SIZE
+    raw = pd.read_csv(io.StringIO(raw_engine_csv("FD002", 5))).head(20)
     body = upload(client, "FD002", raw.to_csv(index=False)).json()
     assert body["rul"] == pytest.approx(predict.predict_engine("FD002", 5, 20)["rul"], abs=0.01)
 
@@ -104,9 +100,7 @@ def test_bad_csv_files_give_422(client):
 
 @needs_data
 def test_maintenance_report_uses_the_current_fleet_prediction(client):
-    """Even with nothing saved before, and after other predictions were saved, the report shows every
-    engine at its last cycle, most urgent first."""
-    client.get("/datasets/FD002/engines/1/predict", params={"cycle": 1, "model": "lstm"})   # an old, early row
+    client.get("/datasets/FD002/engines/1/predict", params={"cycle": 1, "model": "lstm"})
     r = client.get("/reports/maintenance", params={"dataset": "FD002", "model": "lstm"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert "maintenance_FD002_lstm.csv" in r.headers["content-disposition"]
@@ -122,7 +116,7 @@ def test_maintenance_report_uses_the_current_fleet_prediction(client):
         assert row.status == fleet.loc[row.engine, "status"]
         expected = {"Critical": "maintain now", "Healthy": "no action"}.get(row.status)
         assert row.action == expected if expected else row.action.startswith("plan within ")
-    assert report.set_index("engine").loc[1, "cycles"] > 1     # not the saved cycle-1 prediction
+    assert report.set_index("engine").loc[1, "cycles"] > 1
 
 
 @needs_data

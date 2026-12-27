@@ -1,4 +1,3 @@
-"""Every call from the dashboard to the FastAPI backend goes through here."""
 import os
 import subprocess
 import sys
@@ -15,9 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @st.cache_resource(show_spinner="Starting the MaintAI API (first visit only, about a minute) ...")
 def start_embedded_api():
-    """For hosting the whole project as one Streamlit app (Streamlit Community Cloud): download the data
-    if it is missing, then run the FastAPI backend in a background thread of this same process.
-    The dashboard still talks to it over HTTP, exactly as to a separate API. Runs once per server."""
     if not (ROOT / "data" / "processed" / "FD001" / "test.parquet").exists():
         subprocess.run([sys.executable, "download_data.py"], cwd=ROOT, check=True)
     sys.path.insert(0, str(ROOT))
@@ -26,7 +22,7 @@ def start_embedded_api():
     port = int(API_URL.rsplit(":", 1)[-1])
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
-    for _ in range(120):                      # wait until it answers
+    for _ in range(120):
         try:
             httpx.get(API_URL + "/", timeout=2)
             return True
@@ -37,8 +33,6 @@ def start_embedded_api():
 
 
 def request(method, path, params=None, json=None, files=None, text=False):
-    """One call to the API, returning its JSON (or its text with text=True, for CSV downloads).
-    On any error the page shows why and stops, instead of crashing later."""
     params = {k: v for k, v in (params or {}).items() if v is not None}
     try:
         response = httpx.request(method, API_URL + path, params=params, json=json, files=files, timeout=120)
@@ -56,7 +50,6 @@ def get(path, **params):
     return request("GET", path, params)
 
 
-# data that does not change while the app runs is cached
 @st.cache_data(show_spinner=False)
 def datasets():
     return get("/datasets")
@@ -92,11 +85,9 @@ def comparison(dataset):
     return get("/comparison", dataset=dataset)
 
 
-def alerts(dataset, limit=20):   # not cached: new alerts can arrive at any time
+def alerts(dataset, limit=20):
     return get("/alerts", dataset=dataset, limit=limit)
 
-
-# ---------- live monitoring: never cached, the run changes every second ----------
 
 def monitor_status():
     return get("/monitor/status")
@@ -118,14 +109,11 @@ def acknowledge_alerts(alert_ids):
     return request("PATCH", "/alerts", json={"ids": list(alert_ids)})
 
 
-# ---------- CSV upload and maintenance report ----------
-
 @st.cache_data(show_spinner="Predicting from the file ...")
 def predict_file(dataset, model, name, content):
-    """RUL of one engine from an uploaded CSV of its raw readings (cached per file, so reruns are free)."""
     return request("POST", f"/datasets/{dataset}/predict-file", {"model": model},
                    files={"file": (name, content, "text/csv")})
 
 
-def maintenance_report(dataset, model):   # not cached: the alert counts change
+def maintenance_report(dataset, model):
     return request("GET", "/reports/maintenance", {"dataset": dataset, "model": model}, text=True)

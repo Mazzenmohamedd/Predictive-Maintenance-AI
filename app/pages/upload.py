@@ -1,5 +1,3 @@
-"""Predict an engine the dashboard does not know: upload a CSV of its raw readings (one engine, C-MAPSS columns)
-and the API prepares it exactly like the test data and predicts its RUL."""
 import io
 from pathlib import Path
 
@@ -12,12 +10,12 @@ import api_client
 import theme
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
-DEFAULT_SENSORS = ["T30", "T50", "Ps30"]     # the compressor/turbine sensors that move most with wear
+DEFAULT_SENSORS = ["T30", "T50", "Ps30"]
 
 dataset, model = st.session_state.dataset, st.session_state.model
 s = api_client.settings()
 sensor_info = api_client.components()["sensors"]
-sensor_cols = api_client.sensors(dataset, 1)["sensors"]     # the sensors the model uses for this dataset
+sensor_cols = api_client.sensors(dataset, 1)["sensors"]
 
 theme.header("05", "Predict from a file", "Predict an engine from a CSV",
              f"Upload the raw sensor readings of one engine and the {model.upper()} ensemble predicts its RUL. "
@@ -25,7 +23,6 @@ theme.header("05", "Predict from a file", "Predict an engine from a CSV",
 
 
 def action(rul, status):
-    """Same rule as the maintenance report."""
     if status == "Critical":
         return "Maintain now"
     if status == "Warning":
@@ -34,7 +31,6 @@ def action(rul, status):
 
 
 def sensor_chart(readings, sensors):
-    """One small chart per sensor (they have different units), with the window the model saw shaded."""
     fig = make_subplots(rows=len(sensors), cols=1, shared_xaxes=True, vertical_spacing=0.06,
                         subplot_titles=[f"{c} · {sensor_info[c]['name']} ({sensor_info[c]['unit']})" for c in sensors])
     for i, c in enumerate(sensors, 1):
@@ -48,7 +44,6 @@ def sensor_chart(readings, sensors):
     return theme.plotly_layout(fig, height=60 + 170 * len(sensors), legend=False)
 
 
-# ---------- choose a file: upload one, or use a sample ----------
 left, right = st.columns([1.35, 1])
 with left:
     theme.panel_title("Upload a CSV")
@@ -68,7 +63,7 @@ with right:
     if not samples:
         st.markdown('<div class="note">No sample files for this dataset.</div>', unsafe_allow_html=True)
     else:
-        def label(path):                       # FD001_engine34_critical.csv -> Engine 34 · ends Critical
+        def label(path):
             _, engine, kind = path.stem.split("_")
             return f"Engine {engine[6:]} · " + ("short history" if kind == "short" else f"ends {kind.title()}")
         sample = st.selectbox("Sample engine", samples, format_func=label,
@@ -79,7 +74,6 @@ with right:
         c2.download_button("Download it", sample.read_bytes(), file_name=sample.name, mime="text/csv",
                            icon=":material/download:", width="stretch")
 
-# an uploaded file wins; otherwise the sample picked for this dataset
 if uploaded is not None:
     name, content = uploaded.name, uploaded.getvalue()
 elif st.session_state.get("upload_sample", (None,))[0] == dataset:
@@ -90,7 +84,6 @@ else:
                 unsafe_allow_html=True)
     st.stop()
 
-# ---------- the prediction ----------
 result = api_client.predict_file(dataset, model, name, content)
 readings = pd.read_csv(io.BytesIO(content)).sort_values("cycle")
 status, rul = result["status"], result["rul"]

@@ -1,4 +1,3 @@
-"""Colours, CSS and small HTML building blocks shared by every page."""
 import streamlit as st
 
 BG = "#0b0d10"
@@ -10,13 +9,12 @@ GRID = "#262a31"
 ACCENT = "#4da3ff"
 
 STATUS_COLORS = {"Healthy": "#0aac23", "Warning": "#fbb315", "Critical": "#dc3c3d"}
-STATUS_ICONS = {"Healthy": "●", "Warning": "▲", "Critical": "■"}   # shape + label, never colour alone
-# categorical colours (validated for the dark panel): operating conditions, engine parts, engines
+STATUS_ICONS = {"Healthy": "●", "Warning": "▲", "Critical": "■"}
 SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23"]
 
 CSS = f"""
 <style>
-.block-container {{ padding-top: 4.2rem; padding-bottom: 2rem; max-width: 1500px; }}   /* clear of Streamlit Cloud's top bar */
+.block-container {{ padding-top: 4.2rem; padding-bottom: 2rem; max-width: 1500px; }}
 [data-testid="stSidebar"] {{ border-right: 1px solid {BORDER}; }}
 .eyebrow {{ color: {ACCENT}; font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; }}
 .page-title {{ font-size: 1.9rem; font-weight: 700; margin: .1rem 0 .2rem 0; color: {TEXT}; }}
@@ -35,7 +33,6 @@ CSS = f"""
 .row-item .muted {{ color: {MUTED}; font-size: .8rem; }}
 .note {{ color: {MUTED}; font-size: .82rem; }}
 
-/* top bar instead of the sidebar */
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] {{ display: none; }}
 .brand {{ display: flex; align-items: center; gap: 14px; }}
 .brand .tile {{ width: 52px; height: 52px; border-radius: 14px; background: {ACCENT}; display: flex;
@@ -55,7 +52,6 @@ CSS = f"""
 </style>
 """
 
-# logo for the top bar: a fan seen from the front, drawn in plain SVG
 LOGO = f"""<div class="brand"><div class="tile">
 <svg width="30" height="30" viewBox="-15 -15 30 30" fill="none" stroke="#06121f" stroke-width="2.2"
      stroke-linecap="round"><circle r="12.5"/><circle r="2.6" fill="#06121f"/>
@@ -90,7 +86,6 @@ def panel_title(text):
 
 
 def plotly_layout(fig, height=360, legend=True):
-    """Dark, quiet chart chrome: recessive grid and axes, data in front."""
     fig.update_layout(
         height=height, margin=dict(l=10, r=10, t=30, b=10),
         paper_bgcolor=PANEL, plot_bgcolor=PANEL, font=dict(color=TEXT, size=12),
@@ -106,8 +101,6 @@ def plotly_layout(fig, height=360, legend=True):
 
 
 def engine_picker(fleet, dataset, label="Engine"):
-    """Engine selectbox shared by the pages. Engine numbers repeat across datasets, so a new dataset
-    starts again from its engine closest to failure."""
     engines = fleet.sort_values("rul")["engine"].tolist()
     if st.session_state.get("engine_dataset") != dataset or st.session_state.get("engine") not in engines:
         st.session_state.engine = engines[0]

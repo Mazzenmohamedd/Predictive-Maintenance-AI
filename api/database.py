@@ -1,4 +1,3 @@
-"""SQLite storage for predictions, alerts and live-monitoring runs (Python's built-in sqlite3, no extra library)."""
 import sqlite3
 from datetime import datetime
 
@@ -22,7 +21,6 @@ CREATE TABLE IF NOT EXISTS monitor_runs (
 );
 """
 
-# columns added after the first version: an older maintai.db gets them without losing its rows
 NEW_COLUMNS = {"predictions": ["run_id INTEGER"],
                "alerts": ["run_id INTEGER", "acknowledged INTEGER NOT NULL DEFAULT 0"]}
 
@@ -32,8 +30,8 @@ def now():
 
 
 def connect(db_path=None):
-    conn = sqlite3.connect(db_path or config.DB_PATH, check_same_thread=False)   # the monitor thread keeps one
-    conn.row_factory = sqlite3.Row          # rows behave like dicts
+    conn = sqlite3.connect(db_path or config.DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
     conn.executescript(TABLES)
     for table, columns in NEW_COLUMNS.items():
         existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -45,10 +43,6 @@ def connect(db_path=None):
 
 
 def save_prediction(conn, p, commit=True):
-    """Save a prediction. Also save an alert when the engine enters Warning or Critical,
-    i.e. its status is not Healthy and differs from its last alert (no alert on every cycle).
-    A live-monitoring prediction has a `run_id`, and is only compared with alerts of the same run.
-    commit=False lets the monitor save a whole cycle of engines and commit once."""
     run_id = p.get("run_id")
     row = (now(), p["dataset"], p["engine"], p["cycle"], p["model"], p["rul"], p["status"], run_id)
     conn.execute("INSERT INTO predictions (time, dataset, engine, cycle, model, rul, status, run_id) "
@@ -69,7 +63,6 @@ def save_prediction(conn, p, commit=True):
 
 
 def get_rows(conn, table, dataset=None, engine=None, status=None, limit=100):
-    """Latest rows of `predictions` or `alerts`, optionally filtered."""
     assert table in ("predictions", "alerts")
     query, args = f"SELECT * FROM {table} WHERE 1 = 1", []
     for column, value in [("dataset", dataset), ("engine", engine), ("status", status)]:
@@ -81,17 +74,13 @@ def get_rows(conn, table, dataset=None, engine=None, status=None, limit=100):
     return [dict(row) for row in conn.execute(query, args)]
 
 
-# ---------- alerts ----------
-
 def acknowledge_alert(conn, alert_id):
-    """Mark an alert as seen. False if there is no alert with this id."""
     updated = conn.execute("UPDATE alerts SET acknowledged = 1 WHERE id = ?", (alert_id,)).rowcount
     conn.commit()
     return updated == 1
 
 
 def acknowledge_alerts(conn, alert_ids):
-    """Mark many alerts as seen in one go. Returns how many were found."""
     updated = conn.executemany("UPDATE alerts SET acknowledged = 1 WHERE id = ?",
                                [(i,) for i in alert_ids]).rowcount
     conn.commit()
@@ -99,7 +88,6 @@ def acknowledge_alerts(conn, alert_ids):
 
 
 def alert_summary(conn, dataset=None):
-    """{"Warning": {"seen": n, "unseen": n}, "Critical": {...}}"""
     summary = {s: {"seen": 0, "unseen": 0} for s in ("Warning", "Critical")}
     query = "SELECT status, acknowledged, COUNT(*) AS n FROM alerts"
     args = []
@@ -112,13 +100,10 @@ def alert_summary(conn, dataset=None):
 
 
 def alert_counts(conn, dataset, model):
-    """{engine: number of alerts} for a dataset and model."""
     rows = conn.execute("SELECT engine, COUNT(*) AS n FROM alerts WHERE dataset = ? AND model = ? "
                         "GROUP BY engine", (dataset, model))
     return {row["engine"]: row["n"] for row in rows}
 
-
-# ---------- live-monitoring runs ----------
 
 def start_run(conn, dataset, model, speed):
     run_id = conn.execute("INSERT INTO monitor_runs (dataset, model, speed, started_at) VALUES (?, ?, ?, ?)",

@@ -16,11 +16,10 @@ needs_data = pytest.mark.skipif(not (config.DATA_DIR / "FD001").exists(),
 
 
 def test_metrics_on_known_numbers():
-    # one prediction 13 too early, one 10 too late
     m = calculate_metrics(np.array([100, 100]), np.array([87, 110]))
     assert m["MAE"] == pytest.approx(11.5)
     assert m["RMSE"] == pytest.approx(np.sqrt((13**2 + 10**2) / 2))
-    assert m["NASA Score"] == pytest.approx((np.e - 1) + (np.e - 1))   # e^(13/13)-1 + e^(10/10)-1
+    assert m["NASA Score"] == pytest.approx((np.e - 1) + (np.e - 1))
 
 
 def test_nasa_score_punishes_late_more_than_early():
@@ -41,7 +40,7 @@ def test_perfect_predictions_give_zero_error():
 def test_targets_are_capped_and_one_per_test_engine():
     y_val, y_test = get_targets("FD001")
     assert y_val.max() <= config.RUL_CAP and y_test.max() <= config.RUL_CAP
-    assert len(y_test) == 100   # FD001 has 100 test engines
+    assert len(y_test) == 100
 
 
 @needs_data

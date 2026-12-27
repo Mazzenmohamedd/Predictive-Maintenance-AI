@@ -26,7 +26,6 @@ describe = lambda c: f"{c} · {SENSOR_INFO[c]['name']}"
 
 
 def status_bands(fig, row=None, col=None):
-    """Shade the cycles where the predicted status was Warning or Critical."""
     status = pd.Series(traj["status"], index=traj["cycles"])
     for name in ("Warning", "Critical"):
         cycles = status[status == name].index
@@ -38,7 +37,6 @@ def status_bands(fig, row=None, col=None):
 tab_trends, tab_conditions, tab_degradation, tab_compare = st.tabs(
     ["Sensor trends", "Operating conditions", "Degradation curves", "Sensor comparison"])
 
-# ---------- 1. sensor trends ----------
 with tab_trends:
     chosen = st.multiselect("Sensors", sensor_names, default=["T30", "T50", "Ps30", "phi"], format_func=describe,
                             max_selections=6)
@@ -60,7 +58,6 @@ with tab_trends:
         st.markdown('<div class="note">Raw readings. Shaded cycles: predicted status was '
                     f'{theme.badge("Warning")} or {theme.badge("Critical")}.</div>', unsafe_allow_html=True)
 
-# ---------- 2. operating conditions ----------
 with tab_conditions:
     sensor = st.selectbox("Sensor", sensor_names, index=sensor_names.index("T30"), format_func=describe, key="cond_sensor")
     n_cond = raw["condition"].nunique()
@@ -86,7 +83,6 @@ with tab_conditions:
                     '(fitted on training engines only) the slow degradation trend becomes visible.</div>',
                     unsafe_allow_html=True)
 
-# ---------- 3. degradation curves ----------
 with tab_degradation:
     left, right = st.columns(2)
     with left:
@@ -119,7 +115,6 @@ with tab_degradation:
                 f'and do not confirm which part is faulty. Fault modes in {dataset}: '
                 f'{" or ".join(api_client.components()["fault_modes"][dataset])} (dataset context, no per-engine label).</div>', unsafe_allow_html=True)
 
-# ---------- 4. sensor comparison ----------
 with tab_compare:
     c1, c2 = st.columns([1, 2])
     sensor = c1.selectbox("Sensor", sensor_names, index=sensor_names.index("T50"), format_func=describe, key="cmp_sensor")

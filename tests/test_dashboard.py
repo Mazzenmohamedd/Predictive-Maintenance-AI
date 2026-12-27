@@ -24,8 +24,6 @@ def client(tmp_path, monkeypatch):
     return TestClient(main.app)
 
 
-# ---------- prediction helpers ----------
-
 @needs_data
 def test_engine_windows_match_window_at():
     windows = predict.engine_windows("FD001", 34)
@@ -43,8 +41,6 @@ def test_fleet_prediction_matches_the_test_results():
     assert rmse == pytest.approx(expected.iloc[0], abs=0.01)
 
 
-# ---------- part drift ----------
-
 def test_every_part_has_known_sensors():
     for part, sensors in health.COMPONENTS.items():
         assert part in health.COMPONENT_NAMES
@@ -57,7 +53,7 @@ def test_drift_is_a_percentage_and_starts_at_zero():
     for values in drift.values():
         assert len(values) == 203
         assert min(values) >= 0 and max(values) <= 100
-        assert max(values[:health.BASELINE_CYCLES]) == 0      # reference cycles
+        assert max(values[:health.BASELINE_CYCLES]) == 0
 
 
 @needs_data
@@ -67,14 +63,11 @@ def test_worn_engines_drift_more_than_healthy_ones():
     assert np.mean([end_drift(e) for e in fleet[:5]]) > 50 > np.mean([end_drift(e) for e in fleet[-5:]])
 
 
-# ---------- new endpoints ----------
-
 @needs_data
 def test_components_endpoint(client):
     body = client.get("/components").json()
     assert [c["id"] for c in body["components"]] == list(health.COMPONENTS)
     assert body["sensors"]["T30"]["unit"] == "°R"
-    # fault modes are dataset context: HPC everywhere, plus the fan in FD004
     assert body["fault_modes"]["FD001"] == ["HPC"] and body["fault_modes"]["FD004"] == ["HPC", "Fan"]
     assert all(m in health.COMPONENTS for modes in body["fault_modes"].values() for m in modes)
 
@@ -85,7 +78,7 @@ def test_fleet_endpoint_saves_once(client):
     assert len(first) == 100 and {e["status"] for e in first} <= {"Healthy", "Warning", "Critical"}
     alerts = len(client.get("/alerts", params={"limit": 1000}).json())
     assert alerts == sum(e["status"] != "Healthy" for e in first)
-    client.get("/datasets/FD001/fleet")                       # second call: nothing new saved
+    client.get("/datasets/FD001/fleet")
     assert len(client.get("/alerts", params={"limit": 1000}).json()) == alerts
 
 
@@ -104,13 +97,10 @@ def test_scaled_sensors_include_the_condition(client):
     body = client.get("/datasets/FD002/engines/1/sensors", params={"scaled": True}).json()
     readings = pd.DataFrame(body["readings"])
     assert "condition" in readings and readings["condition"].nunique() > 1
-    assert readings[body["sensors"]].abs().max().max() < 2          # scaled, not raw
+    assert readings[body["sensors"]].abs().max().max() < 2
 
-
-# ---------- dashboard pages ----------
 
 def use_test_client(client, monkeypatch):
-    """Send the dashboard's API calls to the in-process API (no server needed)."""
     import api_client
 
     def request(method, path, params=None, json=None, files=None, text=False):
@@ -131,7 +121,6 @@ def run_page(page):
 @needs_data
 @pytest.mark.parametrize("page", ["overview", "simulator", "sensors", "monitor", "upload"])
 def test_page_runs_without_errors(page, client, monkeypatch):
-    """Run every page once against the real API code."""
     use_test_client(client, monkeypatch)
     at = run_page(page)
     assert not at.exception, at.exception
@@ -139,7 +128,6 @@ def test_page_runs_without_errors(page, client, monkeypatch):
 
 @pytest.fixture
 def no_run():
-    """No monitoring run before or after the test."""
     from api import monitor
 
     def stop():
@@ -160,7 +148,7 @@ def test_monitor_page_starts_and_shows_a_run(client, monkeypatch, no_run):
     at = run_page("monitor")
     assert any("No run yet" in m.value for m in at.markdown)
 
-    at.button[0].click().run()                                 # Start
+    at.button[0].click().run()
     assert not at.exception, at.exception
     assert monitor.get_status()["running"] and monitor.get_status()["dataset"] == "FD001"
     time.sleep(1.5)
@@ -179,7 +167,7 @@ def test_upload_page_predicts_a_sample(client, monkeypatch):
     use_test_client(client, monkeypatch)
     at = run_page("upload")
     assert any("Upload a file or use a sample" in m.value for m in at.markdown)
-    next(b for b in at.button if b.label == "Use this sample").click().run()   # first FD001 sample: engine 34
+    next(b for b in at.button if b.label == "Use this sample").click().run()
     assert not at.exception, at.exception
     expected = predict.predict_engine("FD001", 34)
     page = " ".join(m.value for m in at.markdown)

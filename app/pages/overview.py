@@ -13,7 +13,6 @@ counts = fleet["status"].value_counts().reindex(theme.STATUS_COLORS, fill_value=
 theme.header("01", "Overview", f"Fleet health · {dataset}",
              f"Every test engine of {dataset} at its latest reading, predicted by the {model.upper()} ensemble.")
 
-# ---------- KPI row ----------
 healthy_share = counts["Healthy"] / len(fleet) * 100
 cards = [
     ("Fleet health", f"{healthy_share:.0f}%", "engines in Healthy state", theme.STATUS_COLORS["Healthy"]),
@@ -31,7 +30,6 @@ for col, card in zip(st.columns(len(cards)), cards):
 st.write("")
 left, right = st.columns([2.1, 1])
 
-# ---------- predicted RUL of every engine ----------
 with left:
     theme.panel_title("Predicted RUL by engine")
     ordered = fleet.sort_values("rul").reset_index(drop=True)
@@ -54,14 +52,12 @@ with left:
     st.markdown('<div class="note">Click a bar to open that engine in the 3D simulator.</div>',
                 unsafe_allow_html=True)
     if points:
-        # one bar trace per status, in STATUS_COLORS order: the trace and the bar's place in it give the engine
         status = list(theme.STATUS_COLORS)[points[0]["curve_number"]]
         clicked = ordered[ordered["status"] == status].iloc[points[0]["point_index"]]
         st.session_state.engine = int(clicked["engine"])
         st.session_state.engine_dataset = dataset
         st.switch_page("pages/simulator.py")
 
-# ---------- engines that need attention ----------
 with right:
     theme.panel_title("Engines needing attention")
     worst = fleet.sort_values("rul").head(9)
@@ -87,7 +83,6 @@ with right:
 st.write("")
 left, right = st.columns([2.1, 1])
 
-# ---------- alerts log ----------
 with left:
     theme.panel_title("Recent alerts")
     alerts = pd.DataFrame(api_client.alerts(dataset))
@@ -102,7 +97,6 @@ with left:
     st.markdown('<div class="note">An alert is logged when an engine enters Warning or Critical '
                 '(not again while it stays there).</div>', unsafe_allow_html=True)
 
-# ---------- how far to trust the numbers ----------
 with right:
     theme.panel_title("How accurate are the predictions?")
     comp = pd.DataFrame(api_client.comparison(dataset))

@@ -1,18 +1,15 @@
 import numpy as np
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
-  
-# Calculate MAE
+
 def calculate_mae(y_true, y_pred):
     return mean_absolute_error(y_true, y_pred)
 
-  
-#Calculate RMSE
+
 def calculate_rmse(y_true, y_pred):
     return np.sqrt(mean_squared_error(y_true, y_pred))
 
-  
-# Calculate NASA Score
+
 def calculate_nasa_score(y_true, y_pred):
 
     y_true = np.asarray(y_true, dtype=np.float64)
@@ -28,8 +25,7 @@ def calculate_nasa_score(y_true, y_pred):
 
     return float(np.sum(scores))
 
- 
-# Combine All Metrics
+
 def calculate_metrics(y_true, y_pred):
 
     if len(y_true) != len(y_pred):

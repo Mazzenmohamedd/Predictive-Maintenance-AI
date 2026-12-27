@@ -16,7 +16,6 @@ needs_data = pytest.mark.skipif(not (config.DATA_DIR / "FD001").exists(), reason
 
 @pytest.fixture
 def fresh_monitor(tmp_path, monkeypatch):
-    """A temporary database and no run going; stops whatever run the test started."""
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "test_monitor.db")
     monitor._stop_event.clear()
     monitor._state.update({"running": False, "run_id": None, "dataset": None, "model": None,
@@ -31,8 +30,6 @@ def fresh_monitor(tmp_path, monkeypatch):
 
 @pytest.fixture
 def setup_monitor(fresh_monitor, monkeypatch):
-    """Fake engine data: 2 engines of 2 cycles, so the logic is tested without the models
-    (and without the precomputed RUL file, so the fake predictions below are used)."""
     monkeypatch.setattr(predict, "load_precomputed", lambda: None)
     monkeypatch.setattr(
         predict,
@@ -51,7 +48,6 @@ def setup_monitor(fresh_monitor, monkeypatch):
 
 
 def wait_until_stopped(timeout=5):
-    """Wait until the monitoring background thread finishes."""
     start = time.time()
 
     while time.time() - start < timeout:
@@ -154,7 +150,7 @@ def test_run_is_recorded_in_the_database(setup_monitor, monkeypatch):
     run = dict(conn.execute("SELECT * FROM monitor_runs WHERE id = ?", (run_id,)).fetchone())
     assert run["dataset"] == "FD001" and run["stopped_at"] is not None
     rows = database.get_rows(conn, "predictions")
-    assert len(rows) == 4 and all(r["run_id"] == run_id for r in rows)     # 2 engines x 2 cycles
+    assert len(rows) == 4 and all(r["run_id"] == run_id for r in rows)
 
 
 def test_an_old_database_gets_the_new_columns(tmp_path):
@@ -169,8 +165,6 @@ def test_an_old_database_gets_the_new_columns(tmp_path):
     row = dict(conn.execute("SELECT * FROM alerts").fetchone())
     assert row["engine"] == 3 and row["acknowledged"] == 0 and row["run_id"] is None
 
-
-# ---------- through the API ----------
 
 @pytest.fixture
 def client(fresh_monitor):
@@ -194,11 +188,11 @@ def test_alerts_can_be_acknowledged(client):
     assert r.status_code == 200 and r.json() == {"id": critical["id"], "acknowledged": True}
     assert client.get("/alerts", params={"engine": 2, "dataset": "FD001"}).json()[0]["acknowledged"] == 1
     assert client.get("/alerts/summary", params={"dataset": "FD001"}).json()["Critical"] == {"seen": 1, "unseen": 1}
-    assert client.get("/alerts/summary").json()["Critical"] == {"seen": 1, "unseen": 2}    # all datasets
+    assert client.get("/alerts/summary").json()["Critical"] == {"seen": 1, "unseen": 2}
 
     assert client.patch("/alerts/9999").status_code == 404
 
-    ids = [a["id"] for a in client.get("/alerts").json()]                 # mark many at once
+    ids = [a["id"] for a in client.get("/alerts").json()]
     assert client.patch("/alerts", json={"ids": ids + [9999]}).json() == {"acknowledged": len(ids)}
     assert client.get("/alerts/summary").json() == {"Warning": {"seen": 1, "unseen": 0},
                                                     "Critical": {"seen": 3, "unseen": 0}}
@@ -215,11 +209,9 @@ def test_monitor_endpoints_check_their_input(client):
 
 @needs_data
 def test_real_run_ends_at_the_fleet_prediction(client):
-    """The acceptance test of the task: a full FD001 run with the real model ends with the same RUL as
-    /fleet for every engine, and makes exactly one alert per status change."""
     run_id = client.post("/monitor/start", json={"dataset": "FD001", "speed": 10_000}).json()["run_id"]
     assert client.post("/monitor/start", json={"dataset": "FD001"}).status_code == 409
-    assert client.get("/datasets").status_code == 200                 # the API still answers meanwhile
+    assert client.get("/datasets").status_code == 200
     assert wait_until_stopped(timeout=300)
 
     status = client.get("/monitor/status").json()
@@ -230,11 +222,10 @@ def test_real_run_ends_at_the_fleet_prediction(client):
         assert e["cycle"] == e["last_cycle"] == fleet[e["engine"]]["cycles"]
         assert e["rul"] == pytest.approx(fleet[e["engine"]]["rul"], abs=0.05)
 
-    # replay the saved predictions: an alert is due when a non-Healthy status differs from the last alert
     conn = database.connect()
     rows = conn.execute("SELECT engine, status FROM predictions WHERE run_id = ? ORDER BY engine, cycle",
                         (run_id,)).fetchall()
-    assert len(rows) == sum(e["cycles"] for e in fleet.values())     # one prediction per engine per cycle
+    assert len(rows) == sum(e["cycles"] for e in fleet.values())
     expected, last_alert = 0, {}
     for row in rows:
         if row["status"] != "Healthy" and last_alert.get(row["engine"]) != row["status"]:
@@ -252,7 +243,7 @@ def test_real_run_can_be_stopped_and_restarted(client):
     client.post("/monitor/stop")
     assert wait_until_stopped(timeout=30)
     cycles = [e["cycle"] for e in client.get("/monitor/status").json()["engines"]]
-    assert 0 < max(cycles) < 20                                       # stopped early, not at the end
+    assert 0 < max(cycles) < 20
 
     second = client.post("/monitor/start", json={"dataset": "FD001", "speed": 5}).json()["run_id"]
     assert second != first
